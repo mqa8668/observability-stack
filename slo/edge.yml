@@ -1,0 +1,27 @@
+version: prometheus/v1
+service: edge
+labels:
+  owner: platform
+slos:
+  - name: availability
+    objective: 99.5
+    description: Share of requests served by the edge frontend that are not 5xx. 4xx, including WAF 403s and rate limit 429s, are good events. 5xx seen while the WAF agent is down are not counted, because that state has its own page (WafAgentDown).
+    sli:
+      events:
+        error_query: |
+          (sum(rate(haproxy_frontend_http_responses_total{proxy="edge",code="5xx"}[{{.window}}])) or vector(0))
+          unless on() (min(haproxy_backend_status{proxy="coraza-spoa",state="UP"}) == 0)
+        total_query: |
+          sum(rate(haproxy_frontend_http_responses_total{proxy="edge"}[{{.window}}]))
+    alerting:
+      name: EdgeAvailabilityBurn
+      labels: {category: availability}
+      annotations:
+        runbook_url: https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/edge-availability-burn.md
+        dashboard_url: http://127.0.0.1:3000/d/e2t-slo?var-slo=edge-availability
+        logs_url: "http://127.0.0.1:3000/explore?schemaVersion=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22expr%22%3A%22%7Bservice_name%3D%5C%22haproxy%5C%22%7D%20%7C%20json%20%7C%20status%3E%3D500%22%2C%22queryType%22%3A%22range%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D%7D"
+        slo_objective: "99.5%"
+        budget_left: '{{ with query "clamp_min(slo:period_error_budget_remaining:ratio{sloth_id=\"edge-availability\"} * 100, 0)" }}{{ . | first | value | printf "%.2f" }}{{ end }}'
+        tempo_url: "http://127.0.0.1:3000/explore?schemaVersion=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22tempo%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22tempo%22%2C%22uid%22%3A%22tempo%22%7D%2C%22queryType%22%3A%22traceql%22%2C%22query%22%3A%22%7B%20resource.service.name%20%3D%20%5C%22storefront%5C%22%20%26%26%20status%20%3D%20error%20%7D%22%7D%5D%7D%7D"
+      page_alert: {labels: {severity: page}, annotations: {burn_window: 1h, burn_rate: '{{ with query "slo:sli_error:ratio_rate1h{sloth_id=\"edge-availability\"} / on(sloth_id) slo:error_budget:ratio{sloth_id=\"edge-availability\"}" }}{{ . | first | value | printf "%.1f" }}x{{ end }}'}}
+      ticket_alert: {labels: {severity: ticket}, annotations: {burn_window: 1d, burn_rate: '{{ with query "slo:sli_error:ratio_rate1d{sloth_id=\"edge-availability\"} / on(sloth_id) slo:error_budget:ratio{sloth_id=\"edge-availability\"}" }}{{ . | first | value | printf "%.1f" }}x{{ end }}'}}

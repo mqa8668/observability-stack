@@ -4,7 +4,9 @@
 {{- else if eq .Labels.severity "page" }}🔴 <b>PAGE · {{ .Labels.alertname }}</b>
 {{- else if eq .Labels.severity "ticket" }}🟠 <b>TICKET · {{ .Labels.alertname }}</b>
 {{- else }}⚪ <b>{{ .Labels.severity | toUpper }} · {{ .Labels.alertname }}</b>{{ end }}
-{{ if .Labels.sloth_slo -}}
+{{ if or .Labels.family .Labels.signature -}}
+{{ template "e2t.telegram.security" . -}}
+{{ else if .Labels.sloth_slo -}}
 <code>SLO   </code> {{ .Labels.sloth_slo }}{{ if .Annotations.slo_objective }} · {{ .Annotations.slo_objective }}{{ end }}
 {{ if and .Annotations.burn_rate (ne .Status "resolved") -}}
 {{ $b := .Annotations.budget_left | reReplaceAll "[.].*$" "" -}}
@@ -18,9 +20,25 @@
 {{ $sep := "" -}}
 {{ if .Annotations.dashboard_url }}{{ $sep }}<a href="{{ .Annotations.dashboard_url }}">Dashboard</a>{{ $sep = " · " }}{{ end -}}
 {{ if .Annotations.tempo_url }}{{ $sep }}<a href="{{ .Annotations.tempo_url }}">Traces</a>{{ $sep = " · " }}{{ end -}}
+{{ if .Annotations.logs_url }}{{ $sep }}<a href="{{ .Annotations.logs_url }}">Logs</a>{{ $sep = " · " }}{{ end -}}
 {{ if .Annotations.runbook_url }}{{ $sep }}<a href="{{ .Annotations.runbook_url }}">Runbook</a>{{ end }}
 {{ end -}}
 {{ end }}
+{{/* Security variant: attack family or signature, count in the window. Alert labels carry no source address (it would be a metric
+     label with unbounded values), so the top source lives in the Logs link and on the e2t-edge dashboard. */}}
+{{ define "e2t.telegram.security" -}}
+{{ if .Labels.family -}}
+<code>Family</code> {{ .Labels.family }}
+{{ else -}}
+<code>Rule  </code> {{ .Labels.signature }}
+{{ end -}}
+{{ if and .Annotations.count (ne .Status "resolved") -}}
+<code>Count </code> {{ .Annotations.count }}{{ if .Annotations.window }} in {{ .Annotations.window }}{{ end }}
+{{ end -}}
+{{ if .Annotations.summary -}}
+<code>What  </code> {{ .Annotations.summary }}
+{{ end -}}
+{{- end }}
 {{ define "e2t.telegram.heartbeat" -}}
 💓 Watchdog alive · pipeline Prometheus → Alertmanager → Telegram OK
 {{- end }}

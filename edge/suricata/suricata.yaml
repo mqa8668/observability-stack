@@ -1,0 +1,108 @@
+%YAML 1.1
+---
+# Suricata inside HAProxy's network namespace (network_mode: service:haproxy). See ADR-0012 and spec section 2.3.
+# Lab: every address group is "any" (all traffic in this namespace is ours). The names exist because ET rules reference them.
+vars:
+  address-groups:
+    HOME_NET: "any"
+    EXTERNAL_NET: "any"
+    HTTP_SERVERS: "any"
+    SMTP_SERVERS: "any"
+    SQL_SERVERS: "any"
+    DNS_SERVERS: "any"
+    TELNET_SERVERS: "any"
+    AIM_SERVERS: "any"
+    DC_SERVERS: "any"
+    DNP3_SERVER: "any"
+    DNP3_CLIENT: "any"
+    MODBUS_CLIENT: "any"
+    MODBUS_SERVER: "any"
+    ENIP_CLIENT: "any"
+    ENIP_SERVER: "any"
+  port-groups:
+    HTTP_PORTS: "[80,8080,8088]"
+    SHELLCODE_PORTS: "!80"
+    ORACLE_PORTS: "1521"
+    SSH_PORTS: "22"
+    DNP3_PORTS: "20000"
+    MODBUS_PORTS: "502"
+    FILE_DATA_PORTS: "[$HTTP_PORTS,110,143]"
+    FTP_PORTS: "21"
+    GENEVE_PORTS: "6081"
+    VXLAN_PORTS: "4789"
+    TEREDO_PORTS: "3544"
+default-log-dir: /var/log/suricata
+classification-file: /opt/e2t/classification.config
+reference-config-file: /opt/e2t/reference.config
+threshold-file: /opt/e2t/threshold.config
+outputs:
+  - eve-log:
+      enabled: yes
+      filetype: regular
+      filename: eve.json
+      community-id: yes
+      types:
+        - alert:
+            metadata: yes
+            tagged-packets: no
+        - anomaly:
+            enabled: yes
+            types: {decode: no, stream: no, applayer: yes}
+        - http:
+            extended: yes
+            dump-all-headers: both
+        - tls:
+            extended: yes
+        - stats:
+            totals: yes
+            threads: no
+            deltas: yes
+stats:
+  enabled: yes
+  interval: 15
+# One socket per interface. Docker names them by network (app, edge, waf), so capture all three.
+af-packet:
+  - interface: eth0
+    cluster-id: 98
+    cluster-type: cluster_flow
+    threads: 1
+    checksum-checks: no
+    defrag: yes
+  - interface: eth1
+    cluster-id: 99
+    cluster-type: cluster_flow
+    threads: 1
+    checksum-checks: no
+    defrag: yes
+  - interface: eth2
+    cluster-id: 100
+    cluster-type: cluster_flow
+    threads: 1
+    checksum-checks: no
+    defrag: yes
+# veth offloads make checksums look wrong, so they are not validated (on purpose).
+stream:
+  memcap: 64mb
+  checksum-validation: no
+  reassembly:
+    memcap: 96mb
+defrag:
+  memcap: 32mb
+host:
+  memcap: 16mb
+flow:
+  memcap: 32mb
+detect:
+  profile: medium
+mpm-algo: auto
+spm-algo: auto
+# Other protocols stay at their defaults: ET rules for them must still parse, and a parser costs nothing
+# when no such traffic crosses the edge (only HTTP and TLS do).
+app-layer:
+  protocols:
+    http: {enabled: yes}
+    tls: {enabled: yes}
+default-rule-path: /opt/e2t/rules
+rule-files:
+  - suricata.rules
+  - /opt/e2t/e2t.rules

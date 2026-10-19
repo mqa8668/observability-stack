@@ -18,15 +18,18 @@ jobs:
           scripts/bootstrap.sh
           docker compose --profile lite config -q
           docker compose --profile lite --profile tools config -q
+          docker compose -f compose.yaml -f compose.edge.yaml --profile lite --profile edge --profile tools config -q
       - name: hadolint
         run: |
-          for f in apps/*/Dockerfile db/Dockerfile; do
+          for f in apps/*/Dockerfile db/Dockerfile edge/coraza-spoa/Dockerfile edge/suricata/Dockerfile edge/attacker/Dockerfile; do
             echo "hadolint $f"
             docker run --rm -i hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d \
               hadolint --ignore DL3008 - < "$f"
           done
       - name: shellcheck
-        run: shellcheck -S warning scripts/*.sh tests/*.sh
+        run: shellcheck -S warning scripts/*.sh tests/*.sh tests/ids/*.sh tests/waf/*.sh edge/attacker/*.sh
+      - name: Suricata image builds (build runs suricata -T on ET Open plus the local rules)
+        run: docker build -t e2t/suricata:ci edge/suricata
       - name: Image pins and runbook links
         run: |
           scripts/check-pins.sh
@@ -53,12 +56,13 @@ jobs:
           docker run --rm --entrypoint promtool -v "$PWD:/w" -w /w prom/prometheus:v3.13.4@sha256:87861b8cf91579109319ebc300f3f1060e6da9c05d6ae8ad15a20c879e84e32e check config prometheus/prometheus.yml
           docker run --rm --entrypoint promtool -v "$PWD:/w" -w /w prom/prometheus:v3.13.4@sha256:87861b8cf91579109319ebc300f3f1060e6da9c05d6ae8ad15a20c879e84e32e check rules prometheus/rules/*.yml prometheus/rules/slo/*.yml
       - name: promtool unit tests
-        run: docker run --rm --entrypoint promtool -v "$PWD:/w" -w /w prom/prometheus:v3.13.4@sha256:87861b8cf91579109319ebc300f3f1060e6da9c05d6ae8ad15a20c879e84e32e test rules tests/prometheus/platform_test.yml tests/prometheus/slo_test.yml
+        run: docker run --rm --entrypoint promtool -v "$PWD:/w" -w /w prom/prometheus:v3.13.4@sha256:87861b8cf91579109319ebc300f3f1060e6da9c05d6ae8ad15a20c879e84e32e test rules tests/prometheus/platform_test.yml tests/prometheus/slo_test.yml tests/prometheus/edge_slo_test.yml tests/prometheus/edge_test.yml
       - name: amtool config and routes
         run: tests/alertmanager_routes.sh
       - name: sloth drift (generated rules must match slo/*.yml)
         run: |
           docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/w" -w /w ghcr.io/slok/sloth@sha256:f0f0075b0d45c1cf684e92947508cc1d5bf573925f785f803a439b2306c8b9a5 generate -i slo/storefront.yml -o prometheus/rules/slo/storefront.generated.yml
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/w" -w /w ghcr.io/slok/sloth@sha256:f0f0075b0d45c1cf684e92947508cc1d5bf573925f785f803a439b2306c8b9a5 generate -i slo/edge.yml -o prometheus/rules/slo/edge.generated.yml
           git diff --exit-code prometheus/rules/slo
       - name: Dashboards drift and sanity
         run: |

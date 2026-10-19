@@ -1,0 +1,52 @@
+{
+  "receiver": "page",
+  "status": "firing",
+  "groupLabels": {"alertname": "WafAttackBlocked"},
+  "commonLabels": {},
+  "commonAnnotations": {},
+  "externalURL": "http://alertmanager:9093",
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {"alertname": "WafAttackBlocked", "severity": "ticket", "family": "sqli"},
+      "annotations": {
+        "summary": "WAF blocked 5 request(s) in the sqli family in 5 minutes",
+        "count": "5",
+        "window": "5m",
+        "dashboard_url": "http://127.0.0.1:3000/d/e2t-edge?var-family=sqli",
+        "logs_url": "http://127.0.0.1:3000/explore?logs-link",
+        "runbook_url": "https://example.test/runbooks/waf-attack-blocked.md"
+      },
+      "startsAt": "2026-01-01T10:00:00Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "fingerprint": "a1"
+    },
+    {
+      "status": "firing",
+      "labels": {"alertname": "IdsWafBypassSuspected", "severity": "page", "signature": "WAF bypass markers (sids 9000005, 9000006)"},
+      "annotations": {
+        "summary": "Suricata saw attack markers on the backend leg",
+        "count": "2",
+        "window": "5m",
+        "dashboard_url": "http://127.0.0.1:3000/d/e2t-edge",
+        "logs_url": "http://127.0.0.1:3000/explore?ids-logs",
+        "runbook_url": "https://example.test/runbooks/waf-bypass-suspected.md"
+      },
+      "startsAt": "2026-01-01T10:00:00Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "fingerprint": "a2"
+    },
+    {
+      "status": "firing",
+      "labels": {"alertname": "WafAgentDown", "severity": "page"},
+      "annotations": {
+        "summary": "WAF agent is down",
+        "dashboard_url": "http://127.0.0.1:3000/d/e2t-edge",
+        "runbook_url": "https://example.test/runbooks/waf-agent-down.md"
+      },
+      "startsAt": "2026-01-01T10:00:00Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "fingerprint": "a3"
+    }
+  ]
+}

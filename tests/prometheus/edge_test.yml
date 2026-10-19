@@ -1,0 +1,269 @@
+rule_files:
+  - ../../prometheus/rules/edge.yml
+evaluation_interval: 1m
+tests:
+  # A few blocked SQLi requests: ticket for that family only.
+  - interval: 1m
+    input_series:
+      - series: 'e2t_waf_requests_total{action="blocked",family="sqli"}'
+        values: '0+1x10'
+      - series: 'e2t_waf_requests_total{action="blocked",family="xss"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: WafAttackBlocked
+        exp_alerts:
+          - exp_labels: {family: sqli, severity: ticket}
+            exp_annotations:
+              count: "5"
+              dashboard_url: "http://127.0.0.1:3000/d/e2t-edge?var-family=sqli&from=now-30m&to=now"
+              logs_url: "http://127.0.0.1:3000/explore?schemaVersion=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22expr%22%3A%22%7Bservice_name%3D%5C%22haproxy%5C%22%7D%20%7C%20json%20%7C%20waf_action%3D%5C%22blocked%5C%22%20%7C%20waf_rules%3D~%5C%22.%2A942.%2A%5C%22%22%2C%22queryType%22%3A%22range%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D%7D"
+              runbook_url: "https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/waf-attack-blocked.md"
+              summary: "WAF blocked 5 request(s) in the sqli family in 5 minutes"
+              window: "5m"
+      - eval_time: 6m
+        alertname: WafBlockSpike
+
+  # 3 blocks per second for 10 minutes: spike pages.
+  - interval: 1m
+    input_series:
+      - series: 'e2t_waf_requests_total{action="blocked",family="sqli"}'
+        values: '0+180x12'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: WafBlockSpike
+      - eval_time: 10m
+        alertname: WafBlockSpike
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              dashboard_url: "http://127.0.0.1:3000/d/e2t-edge?var-family=All&from=now-30m&to=now"
+              logs_url: "http://127.0.0.1:3000/explore?schemaVersion=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22expr%22%3A%22%7Bservice_name%3D%5C%22haproxy%5C%22%7D%20%7C%20json%20%7C%20waf_action%3D%5C%22blocked%5C%22%22%2C%22queryType%22%3A%22range%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D%7D"
+              runbook_url: "https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/waf-attack-blocked.md"
+              summary: "WAF is blocking 3.0 requests per second"
+
+  # k6-tagged traffic blocked: page. No such blocks: silent.
+  - interval: 1m
+    input_series:
+      - series: 'e2t_waf_known_good_blocked_total'
+        values: '0 0 0 1 1 1 1 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: WafGoodTrafficBlocked
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              dashboard_url: "http://127.0.0.1:3000/d/e2t-edge?var-family=All&from=now-30m&to=now"
+              logs_url: "http://127.0.0.1:3000/explore?schemaVersion=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22expr%22%3A%22%7Bservice_name%3D%5C%22haproxy%5C%22%7D%20%7C%20json%20%7C%20waf_action%3D%5C%22blocked%5C%22%20%7C%20known_good%3D%5C%221%5C%22%22%2C%22queryType%22%3A%22range%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D%7D"
+              runbook_url: "https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/waf-false-positive.md"
+              summary: "WAF blocked known-good (k6) traffic: probable false positive"
+      - eval_time: 14m
+        alertname: WafGoodTrafficBlocked
+
+  # Health check of the agent fails: pages after a minute.
+  - interval: 1m
+    input_series:
+      - series: 'haproxy_backend_status{proxy="coraza-spoa",state="UP"}'
+        values: '1 1 1 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: WafAgentDown
+      - eval_time: 6m
+        alertname: WafAgentDown
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              dashboard_url: "http://127.0.0.1:3000/d/e2t-edge?from=now-30m&to=now"
+              logs_url: "http://127.0.0.1:3000/explore?schemaVersion=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22expr%22%3A%22%7Bservice_name%3D%5C%22haproxy%5C%22%7D%20%7C%20json%20%7C%20waf_action%3D%5C%22down%5C%22%22%2C%22queryType%22%3A%22range%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D%7D"
+              runbook_url: "https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/waf-agent-down.md"
+              summary: "WAF agent is down, the edge is passing traffic unfiltered"
+
+  # Agent looks healthy to the check but SPOE calls fail (action "down" in the access log).
+  - interval: 1m
+    input_series:
+      - series: 'haproxy_backend_status{proxy="coraza-spoa",state="UP"}'
+        values: '1x10'
+      - series: 'e2t_waf_requests_total{action="down",family="none"}'
+        values: '0 0 0 60 120 180 240 300 360 420'
+      - series: 'e2t_waf_requests_total{action="passed",family="none"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: WafAgentDown
+      - eval_time: 8m
+        alertname: WafAgentDown
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              dashboard_url: "http://127.0.0.1:3000/d/e2t-edge?from=now-30m&to=now"
+              logs_url: "http://127.0.0.1:3000/explore?schemaVersion=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22expr%22%3A%22%7Bservice_name%3D%5C%22haproxy%5C%22%7D%20%7C%20json%20%7C%20waf_action%3D%5C%22down%5C%22%22%2C%22queryType%22%3A%22range%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D%7D"
+              runbook_url: "https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/waf-agent-down.md"
+              summary: "WAF agent is down, the edge is passing traffic unfiltered"
+
+  # A reload drops a handful of calls out of many: below the ratio, no page.
+  - interval: 1m
+    input_series:
+      - series: 'haproxy_backend_status{proxy="coraza-spoa",state="UP"}'
+        values: '1x10'
+      - series: 'e2t_waf_requests_total{action="down",family="none"}'
+        values: '0 0 0 30 31 31 31 31 31 31'
+      - series: 'e2t_waf_requests_total{action="passed",family="none"}'
+        values: '0+300x10'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: WafAgentDown
+
+  # Healthy agent and no blocks: nothing fires.
+  - interval: 1m
+    input_series:
+      - series: 'haproxy_backend_status{proxy="coraza-spoa",state="UP"}'
+        values: '1x10'
+      - series: 'e2t_waf_requests_total{action="passed",family="none"}'
+        values: '0+300x10'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: WafAgentDown
+      - eval_time: 9m
+        alertname: WafAttackBlocked
+      - eval_time: 9m
+        alertname: WafGoodTrafficBlocked
+
+  # IDS: a severity 1 web attack alert tickets for its class only.
+  - interval: 1m
+    input_series:
+      - series: 'e2t_ids_alerts_total{severity="1",category="Web Application Attack",leg="edge"}'
+        values: '0+1x10'
+      - series: 'e2t_ids_alerts_total{severity="2",category="Attempted Information Leak",leg="edge"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: IdsHighSeverityAlert
+        exp_alerts:
+          - exp_labels: {category: "Web Application Attack", severity: ticket, signature: "Web Application Attack"}
+            exp_annotations:
+              count: "5"
+              dashboard_url: "http://127.0.0.1:3000/d/e2t-edge?from=now-30m&to=now"
+              logs_url: "http://127.0.0.1:3000/explore?schemaVersion=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22expr%22%3A%22%7Bservice_name%3D%5C%22suricata%5C%22%7D%20%7C%3D%20%60%5C%22event_type%5C%22%3A%5C%22alert%5C%22%60%20%7C%20json%20%7C%20alert_severity%3D%5C%221%5C%22%22%2C%22queryType%22%3A%22range%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D%7D"
+              runbook_url: "https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/ids-alert-triage.md"
+              summary: "Suricata raised 5 severity 1 alert(s) in the Web Application Attack class in 5 minutes"
+              window: "5m"
+      - eval_time: 6m
+        alertname: IdsReconDetected
+
+  # IDS: a local recon sid (the port sweep) raises the recon ticket.
+  - interval: 1m
+    input_series:
+      - series: 'e2t_ids_custom_alerts_total{sid="9000001"}'
+        values: '0 0 2 2 2 2 2 2'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: IdsReconDetected
+        exp_alerts:
+          - exp_labels: {severity: ticket, signature: "recon (sids 9000001 to 9000004, ET SCAN classes)"}
+            exp_annotations:
+              count: "2"
+              dashboard_url: "http://127.0.0.1:3000/d/e2t-edge?from=now-30m&to=now"
+              logs_url: "http://127.0.0.1:3000/explore?schemaVersion=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22expr%22%3A%22%7Bservice_name%3D%5C%22suricata%5C%22%7D%20%7C%3D%20%60%5C%22event_type%5C%22%3A%5C%22alert%5C%22%60%20%7C%20json%20%7C%20alert_signature_id%3D~%5C%22900000%5B1-4%5D%5C%22%22%2C%22queryType%22%3A%22range%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D%7D"
+              runbook_url: "https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/ids-alert-triage.md"
+              summary: "Suricata sees reconnaissance against the edge (2 alert(s) in 5 minutes)"
+              window: "5m"
+      - eval_time: 3m
+        alertname: IdsWafBypassSuspected
+
+  # IDS: an ET SCAN class alert (no local sid) also raises it; ET alerts of other classes do not.
+  - interval: 1m
+    input_series:
+      - series: 'e2t_ids_alerts_total{severity="3",category="Detection of a Network Scan",leg="edge"}'
+        values: '0 0 1 1 1 1'
+      - series: 'e2t_ids_alerts_total{severity="2",category="Potential Corporate Privacy Violation",leg="edge"}'
+        values: '0 0 5 5 5 5'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: IdsReconDetected
+        exp_alerts:
+          - exp_labels: {severity: ticket, signature: "recon (sids 9000001 to 9000004, ET SCAN classes)"}
+            exp_annotations:
+              count: "1"
+              dashboard_url: "http://127.0.0.1:3000/d/e2t-edge?from=now-30m&to=now"
+              logs_url: "http://127.0.0.1:3000/explore?schemaVersion=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22expr%22%3A%22%7Bservice_name%3D%5C%22suricata%5C%22%7D%20%7C%3D%20%60%5C%22event_type%5C%22%3A%5C%22alert%5C%22%60%20%7C%20json%20%7C%20alert_signature_id%3D~%5C%22900000%5B1-4%5D%5C%22%22%2C%22queryType%22%3A%22range%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D%7D"
+              runbook_url: "https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/ids-alert-triage.md"
+              summary: "Suricata sees reconnaissance against the edge (1 alert(s) in 5 minutes)"
+              window: "5m"
+
+  # IDS: sid 9000005 or 9000006 pages; the recon sids alone do not.
+  - interval: 1m
+    input_series:
+      - series: 'e2t_ids_custom_alerts_total{sid="9000005"}'
+        values: '0 0 1 1 1 1'
+      - series: 'e2t_ids_custom_alerts_total{sid="9000002"}'
+        values: '0 3 3 3 3 3'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: IdsWafBypassSuspected
+        exp_alerts:
+          - exp_labels: {severity: page, signature: "WAF bypass markers (sids 9000005, 9000006)"}
+            exp_annotations:
+              count: "1"
+              dashboard_url: "http://127.0.0.1:3000/d/e2t-edge?from=now-30m&to=now"
+              logs_url: "http://127.0.0.1:3000/explore?schemaVersion=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22expr%22%3A%22%7Bservice_name%3D%5C%22suricata%5C%22%7D%20%7C%3D%20%60%5C%22event_type%5C%22%3A%5C%22alert%5C%22%60%20%7C%20json%20%7C%20alert_signature_id%3D~%5C%229000005%7C9000006%5C%22%22%2C%22queryType%22%3A%22range%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D%7D"
+              runbook_url: "https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/waf-bypass-suspected.md"
+              summary: "Suricata saw attack markers or SQL error text on the backend leg: the WAF may have been bypassed"
+              window: "5m"
+  - interval: 1m
+    input_series:
+      - series: 'e2t_ids_custom_alerts_total{sid="9000006"}'
+        values: '0 0 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: IdsWafBypassSuspected
+        exp_alerts:
+          - exp_labels: {severity: page, signature: "WAF bypass markers (sids 9000005, 9000006)"}
+            exp_annotations:
+              count: "1"
+              dashboard_url: "http://127.0.0.1:3000/d/e2t-edge?from=now-30m&to=now"
+              logs_url: "http://127.0.0.1:3000/explore?schemaVersion=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22expr%22%3A%22%7Bservice_name%3D%5C%22suricata%5C%22%7D%20%7C%3D%20%60%5C%22event_type%5C%22%3A%5C%22alert%5C%22%60%20%7C%20json%20%7C%20alert_signature_id%3D~%5C%229000005%7C9000006%5C%22%22%2C%22queryType%22%3A%22range%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D%7D"
+              runbook_url: "https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/waf-bypass-suspected.md"
+              summary: "Suricata saw attack markers or SQL error text on the backend leg: the WAF may have been bypassed"
+              window: "5m"
+
+  # Suricata stats stop arriving: ticket once five minutes pass without one. Healthy stats (every 15 s): silent.
+  - interval: 1m
+    input_series:
+      - series: 'e2t_suricata_stats_events_total{service_name="suricata"}'
+        values: '0+4x5 20x10'
+      - series: 'e2t_suricata_capture_packets_total{service_name="suricata"}'
+        values: '0+1000x15'
+      - series: 'e2t_suricata_kernel_drops_total{service_name="suricata"}'
+        values: '0x15'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: SuricataUnhealthy
+      - eval_time: 14m
+        alertname: SuricataUnhealthy
+        exp_alerts:
+          - exp_labels: {severity: ticket}
+            exp_annotations:
+              dashboard_url: "http://127.0.0.1:3000/d/e2t-edge?from=now-30m&to=now"
+              logs_url: "http://127.0.0.1:3000/explore?schemaVersion=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22expr%22%3A%22%7Bservice_name%3D%5C%22suricata%5C%22%7D%20%7C%3D%20%60%5C%22event_type%5C%22%3A%5C%22stats%5C%22%60%22%2C%22queryType%22%3A%22range%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D%7D"
+              runbook_url: "https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/suricata-unhealthy.md"
+              summary: "Suricata is not reporting, or is dropping packets"
+
+  # Suricata keeps reporting but the kernel dropped 2% of packets: ticket.
+  - interval: 1m
+    input_series:
+      - series: 'e2t_suricata_stats_events_total{service_name="suricata"}'
+        values: '0+4x15'
+      - series: 'e2t_suricata_capture_packets_total{service_name="suricata"}'
+        values: '0+1000x15'
+      - series: 'e2t_suricata_kernel_drops_total{service_name="suricata"}'
+        values: '0+20x15'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: SuricataUnhealthy
+        exp_alerts:
+          - exp_labels: {severity: ticket}
+            exp_annotations:
+              dashboard_url: "http://127.0.0.1:3000/d/e2t-edge?from=now-30m&to=now"
+              logs_url: "http://127.0.0.1:3000/explore?schemaVersion=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22expr%22%3A%22%7Bservice_name%3D%5C%22suricata%5C%22%7D%20%7C%3D%20%60%5C%22event_type%5C%22%3A%5C%22stats%5C%22%60%22%2C%22queryType%22%3A%22range%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D%7D"
+              runbook_url: "https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/suricata-unhealthy.md"
+              summary: "Suricata is not reporting, or is dropping packets"

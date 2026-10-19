@@ -12,3 +12,7 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 compose.vm.yaml
+tests/waf/certs/
+tests/waf/.cfg-crs/
+tests/waf/.runtime-none/
+tests/waf/.runtime-fp/

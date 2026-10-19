@@ -1,0 +1,56 @@
+# WAF test stack: the production edge config and the real coraza-spoa image, with an echo backend instead of the storefront.
+# Run through tests/waf/run.sh from a checkout on the Docker host (configs are bind-mounted).
+name: e2t-waf-test
+networks:
+  t: {}
+
+services:
+  echo:
+    image: haproxy:3.2-alpine@sha256:254e6370f01cd654e0744edf607c67f33777c1b6a9dc0d4b28bcba7171460122
+    volumes:
+      - ./echo.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    networks:
+      t:
+        aliases: [storefront]
+
+  coraza-spoa:
+    build: ../../edge/coraza-spoa
+    image: e2t/coraza-spoa:dev
+    read_only: true
+    tmpfs: [/tmp]
+    # The CRS regression run blocks at PL2 like upstream's tests expect: mount a different setup file over the default.
+    volumes:
+      - ${WAF_CRS_SETUP:-../../edge/coraza-spoa/crs-setup.conf}:/etc/crs/crs-setup.conf:ro
+      # Runtime overrides (blocking level, exclusions). Empty unless run.sh fp fills it.
+      - ${WAF_RUNTIME:-./.runtime-none}:/etc/crs/runtime:ro
+    mem_limit: 512m
+    networks: [t]
+
+  haproxy:
+    image: haproxy:3.2-alpine@sha256:254e6370f01cd654e0744edf607c67f33777c1b6a9dc0d4b28bcba7171460122
+    environment:
+      E2T_RATE_LIMIT: "100000000"
+    volumes:
+      - ${EDGE_CFG_DIR:-../../edge/haproxy}:/usr/local/etc/haproxy:ro
+      - ./certs:/certs:ro
+    depends_on: [echo, coraza-spoa]
+    networks: [t]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8405/healthz"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  ftw:
+    image: ghcr.io/coreruleset/go-ftw:2.6.1@sha256:03db56a0035616864062d63dfdd46dd8f7de1278714f8aab89daa9b406e9ed27
+    profiles: [ftw]
+    entrypoint: ["/ftw"]
+    volumes:
+      - ./.ftw.yaml:/.ftw.yaml:ro
+      - ./suites:/suites:ro
+      - ./suites-fp:/suites-fp:ro
+      - ./ftw-crs.yaml:/ftw-crs.yaml:ro
+      - ${CRS_TESTS:-./suites}:/crs-tests:ro
+    networks: [t]
+    depends_on:
+      haproxy: {condition: service_healthy}

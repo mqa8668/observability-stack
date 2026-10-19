@@ -1,0 +1,59 @@
+rule_files:
+  - ../../prometheus/rules/slo/edge.generated.yml
+evaluation_interval: 1m
+tests:
+  # 100% of edge responses are 5xx for 80 minutes: both availability alerts must fire.
+  - interval: 1m
+    input_series:
+      - series: 'haproxy_frontend_http_responses_total{proxy="edge",code="5xx"}'
+        values: '0+60x80'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: EdgeAvailabilityBurn
+        exp_alerts:
+          - exp_labels: {category: availability, severity: page, sloth_id: edge-availability, sloth_service: edge, sloth_slo: availability, sloth_severity: page, owner: platform}
+            exp_annotations:
+              budget_left: '0.00'
+              burn_window: 1h
+              burn_rate: 200.0x
+              dashboard_url: http://127.0.0.1:3000/d/e2t-slo?var-slo=edge-availability
+              logs_url: "http://127.0.0.1:3000/explore?schemaVersion=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22expr%22%3A%22%7Bservice_name%3D%5C%22haproxy%5C%22%7D%20%7C%20json%20%7C%20status%3E%3D500%22%2C%22queryType%22%3A%22range%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D%7D"
+              runbook_url: https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/edge-availability-burn.md
+              slo_objective: 99.5%
+              summary: edge availability SLO error budget burn rate is over expected.
+              tempo_url: http://127.0.0.1:3000/explore?schemaVersion=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22tempo%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22tempo%22%2C%22uid%22%3A%22tempo%22%7D%2C%22queryType%22%3A%22traceql%22%2C%22query%22%3A%22%7B%20resource.service.name%20%3D%20%5C%22storefront%5C%22%20%26%26%20status%20%3D%20error%20%7D%22%7D%5D%7D%7D
+              title: '(page) edge availability SLO error budget burn rate is too fast.'
+          - exp_labels: {category: availability, severity: ticket, sloth_id: edge-availability, sloth_service: edge, sloth_slo: availability, sloth_severity: ticket, owner: platform}
+            exp_annotations:
+              budget_left: '0.00'
+              burn_window: 1d
+              burn_rate: 200.0x
+              dashboard_url: http://127.0.0.1:3000/d/e2t-slo?var-slo=edge-availability
+              logs_url: "http://127.0.0.1:3000/explore?schemaVersion=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22expr%22%3A%22%7Bservice_name%3D%5C%22haproxy%5C%22%7D%20%7C%20json%20%7C%20status%3E%3D500%22%2C%22queryType%22%3A%22range%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D%7D"
+              runbook_url: https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/edge-availability-burn.md
+              slo_objective: 99.5%
+              summary: edge availability SLO error budget burn rate is over expected.
+              tempo_url: http://127.0.0.1:3000/explore?schemaVersion=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22tempo%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22tempo%22%2C%22uid%22%3A%22tempo%22%7D%2C%22queryType%22%3A%22traceql%22%2C%22query%22%3A%22%7B%20resource.service.name%20%3D%20%5C%22storefront%5C%22%20%26%26%20status%20%3D%20error%20%7D%22%7D%5D%7D%7D
+              title: '(ticket) edge availability SLO error budget burn rate is too fast.'
+
+  # Healthy traffic only: nothing fires.
+  - interval: 1m
+    input_series:
+      - series: 'haproxy_frontend_http_responses_total{proxy="edge",code="2xx"}'
+        values: '0+60x80'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: EdgeAvailabilityBurn
+        exp_alerts: []
+
+  # Same 5xx storm, but the WAF agent is down the whole time: the exclusion keeps the SLO alerts quiet
+  # (WafAgentDown pages instead, see edge_test.yml).
+  - interval: 1m
+    input_series:
+      - series: 'haproxy_frontend_http_responses_total{proxy="edge",code="5xx"}'
+        values: '0+60x80'
+      - series: 'haproxy_backend_status{proxy="coraza-spoa",state="UP"}'
+        values: '0x80'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: EdgeAvailabilityBurn

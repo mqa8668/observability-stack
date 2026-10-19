@@ -82,6 +82,7 @@ class Board:
                 {"title": "SLO detail", "type": "link", "url": "/d/e2t-slo", "icon": "dashboard"},
                 {"title": "Service drill-down", "type": "link", "url": "/d/e2t-service", "icon": "dashboard"},
                 {"title": "Beyla / eBPF", "type": "link", "url": "/d/e2t-beyla", "icon": "dashboard"},
+                {"title": "Edge security", "type": "link", "url": "/d/e2t-edge", "icon": "dashboard"},
             ],
             "panels": self.panels,
         }
@@ -160,7 +161,7 @@ def var_query(name, label, query, include_all=False, current=None, multi=False):
     if include_all:
         v["allValue"] = ".*"
     if current:
-        v["current"] = {"text": current, "value": current}
+        v["current"] = {"text": current, "value": "$__all" if (include_all and current == "All") else current}
     return v
 
 
@@ -213,6 +214,10 @@ def overview():
     b.add(stat("Request rate", [prom(f'sum(rate({CALLS}{{service_name="storefront",{SERVER}}}[1m]))', instant=True)], "reqps",
                steps((None, BLUE)), "Storefront server spans per second.", decimals=1, color_mode="value", graph="area"), 4, 4)
 
+    b.row("Edge (edge profile only, empty in lite)")
+    for s in edge_stats():
+        b.add(s, 4, 4)
+
     b.row("How a request flows")
     b.add({"type": "nodeGraph", "title": "Service map", "description": "Built from the collector's servicegraph metrics. Edge size is request rate.",
            "datasource": TEMPO, "targets": [{"refId": "A", "datasource": TEMPO, "queryType": "serviceMap"}], "options": {}}, 12, 9)
@@ -238,20 +243,20 @@ def overview():
 # --------------------------------------------------------------------------- slo detail
 def slo_detail():
     slo = "$slo"
-    sid = 'sloth_id="storefront-$slo"'
+    sid = 'sloth_id=~"(storefront-)?$slo"'
     b = Board("e2t-slo", "SLO detail",
               "Error budget, multi-window burn rates and alert state for one SLO. Pick the SLO at the top.",
-              tags=["slo"], variables=[var_custom("slo", "SLO", ["availability", "latency"], "latency")], frm="now-1h")
+              tags=["slo"], variables=[var_custom("slo", "SLO", ["availability", "latency", "edge-availability"], "latency")], frm="now-1h")
     b.row("Status")
     b.add(stat("SLI (30d)", [prom(f'100 * (1 - slo:sli_error:ratio_rate30d{{{sid}}})', instant=True)], "percent",
                steps((None, RED), (99, GREEN)), "Compare with the objective on the right.", decimals=3), 5, 4)
     b.add(stat("Objective", [prom(f'100 * slo:objective:ratio{{{sid}}}', instant=True)], "percent", steps((None, BLUE)),
-               "availability 99.5%, latency 99%.", decimals=1, color_mode="value"), 3, 4)
+               "storefront availability 99.5%, latency 99%, edge availability 99.5%.", decimals=1, color_mode="value"), 3, 4)
     b.add(gauge("Error budget left", [prom(f'100 * clamp_min(slo:period_error_budget_remaining:ratio{{{sid}}}, 0)', instant=True)], "percent",
                 steps((None, RED), (25, ORANGE), (50, GREEN))), 5, 4)
     b.add(stat("Burn rate (5m)", [prom(f'slo:current_burn_rate:ratio{{{sid}}}', instant=True)], "none",
                steps((None, GREEN), (1, YELLOW), (6, ORANGE), (14.4, RED)), decimals=1), 5, 4)
-    b.add(stat("Alert state", [prom(f'count(ALERTS{{sloth_id="storefront-$slo",severity="page",alertstate="firing"}}) or vector(0)', instant=True)], "none",
+    b.add(stat("Alert state", [prom(f'count(ALERTS{{sloth_id=~"(storefront-)?$slo",severity="page",alertstate="firing"}}) or vector(0)', instant=True)], "none",
                steps((None, GREEN), (1, RED)), "PAGING while a page alert for this SLO fires.", mappings=alert_state_mappings()), 6, 4)
 
     b.row("Budget")
@@ -279,14 +284,15 @@ def slo_detail():
 
     b.row("Alerts")
     b.add({"type": "state-timeline", "title": "Alert state", "datasource": PROM,
-           "targets": [prom(f'ALERTS{{sloth_id="storefront-$slo",alertstate="firing"}}', "{{alertname}} {{severity}}")],
+           "targets": [prom(f'ALERTS{{sloth_id=~"(storefront-)?$slo",alertstate="firing"}}', "{{alertname}} {{severity}}")],
            "fieldConfig": {"defaults": {"mappings": [{"type": "value", "options": {"1": {"text": "firing", "color": RED}}}],
                                         "color": {"mode": "thresholds"}, "thresholds": steps((None, GREEN), (1, RED))}, "overrides": []},
            "options": {"showValue": "never", "mergeValues": True, "legend": {"showLegend": False}}}, 24, 5)
     b.add(text("How to read this", "Page alerts need **both** windows of a pair above the threshold. "
                                    "The short window makes the alert stop soon after the problem is fixed; the long window stops it from flapping. "
                                    "Runbooks: [availability](https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/storefront-availability-burn.md), "
-                                   "[latency](https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/storefront-latency-burn.md)."), 24, 3)
+                                   "[latency](https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/storefront-latency-burn.md), "
+                                   "[edge availability](https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/edge-availability-burn.md)."), 24, 3)
     return b
 
 
@@ -364,9 +370,114 @@ def beyla():
     return b
 
 
+# --------------------------------------------------------------------------- edge security
+EDGE_SLO = 'sloth_id="edge-availability"'
+HAPROXY = '{service_name="haproxy"}'
+SURICATA_ALERTS = '{service_name="suricata"} |= `"event_type":"alert"`'
+
+
+def loki(expr, legend="", ref="A", instant=False):
+    return {"refId": ref, "datasource": LOKI, "expr": expr, "legendFormat": legend,
+            "queryType": "instant" if instant else "range"}
+
+
+def no_value(panel, text="n/a"):
+    panel["fieldConfig"]["defaults"]["noValue"] = text
+    return panel
+
+
+def edge_stats():
+    """Stat row for the overview. Each stat shows 'n/a' when the edge profile is not running."""
+    up = [{"type": "value", "options": {"0": {"text": "DOWN", "color": RED}, "1": {"text": "UP", "color": GREEN}}}]
+    return [
+        no_value(stat("Edge availability (30d)", [prom(f'100 * (1 - slo:sli_error:ratio_rate30d{{{EDGE_SLO}}})', instant=True)], "percent",
+                      steps((None, RED), (99.5, GREEN)), "Share of edge requests that were not 5xx. Objective 99.5%. WAF 403s and 429s are good events.", decimals=3)),
+        no_value(stat("Edge budget left", [prom(f'100 * clamp_min(slo:period_error_budget_remaining:ratio{{{EDGE_SLO}}}, 0)', instant=True)], "percent",
+                      steps((None, RED), (25, ORANGE), (50, GREEN)), "Open the SLO detail dashboard with the edge-availability SLO for the burn rates.")),
+        no_value(stat("WAF blocked (5m)", [prom('sum(increase(e2t_waf_requests_total{action="blocked"}[5m])) or vector(0)', instant=True)], "none",
+                      steps((None, GREEN), (1, ORANGE), (50, RED)), "Requests the WAF answered with 403 in the last 5 minutes.", decimals=0)),
+        no_value(stat("IDS alerts (5m)", [prom('sum(increase(e2t_ids_alerts_total[5m])) or vector(0)', instant=True)], "none",
+                      steps((None, GREEN), (1, ORANGE), (20, RED)), "Suricata alerts in the last 5 minutes, all severities.", decimals=0)),
+        no_value(stat("WAF agent", [prom('min(haproxy_backend_status{proxy="coraza-spoa",state="UP"})', instant=True)], "none",
+                      steps((None, RED), (1, GREEN)), "DOWN means the edge is passing traffic unfiltered (fail open, ADR-0016).", mappings=up)),
+        no_value(stat("Suricata", [prom('(sum(increase(e2t_suricata_stats_events_total[5m])) > bool 0)', instant=True)], "none",
+                      steps((None, RED), (1, GREEN)), "UP while Suricata keeps writing stats events.", mappings=up)),
+    ]
+
+
+def edge_board():
+    fam = 'family=~"$family"'
+    b = Board("e2t-edge", "Edge security",
+              "HAProxy, the Coraza WAF and Suricata in one place. Every blocked request has a trace_id that opens its logs; requests that "
+              "reached the app also have a trace.",
+              tags=["edge", "waf", "ids"], frm="now-1h",
+              variables=[var_query("family", "WAF family", "label_values(e2t_waf_requests_total, family)", include_all=True, current="All")])
+    b.row("Edge")
+    b.add(no_value(stat("Edge budget left", [prom(f'100 * clamp_min(slo:period_error_budget_remaining:ratio{{{EDGE_SLO}}}, 0)', instant=True)], "percent",
+                        steps((None, RED), (25, ORANGE), (50, GREEN)), "Edge availability SLO, 30 day window. Details: SLO detail, edge-availability.")), 4, 8)
+    b.add(ts("Responses by status class", [prom('sum by (code) (rate(haproxy_frontend_http_responses_total{proxy="edge"}[1m]))', "{{code}}")], "reqps",
+             "Edge frontend. 4xx includes WAF 403s and rate limit 429s, which are good events for the SLO.", stack=True), 10, 8)
+    b.add(ts("Rate limited (429)", [loki(f'sum(count_over_time({HAPROXY} | json | status="429" [1m]))', "429s per minute")], "short",
+             "Requests the per-client rate limit turned away.", ds=LOKI), 10, 8)
+    b.add(ts("Edge overhead p95 (HAProxy Ta minus storefront server time)",
+             [loki(f'quantile_over_time(0.95, {HAPROXY} | json | Ta != "" | unwrap Ta | __error__="" [1m]) by ()', "HAProxy Ta p95", "A"),
+              dict(prom(quantile(0.95, "", 'service_name="storefront"'), "storefront server p95", "B"), ),
+              {"refId": "C", "datasource": {"type": "__expr__", "uid": "__expr__"}, "type": "math", "expression": "$A - $B", "hide": False}],
+             "ms", "Ta is the time from the first request byte to the last response byte, so it includes the app. The difference is what the edge adds. Target: under 20 ms at p95.",
+             thresholds=steps((None, GREEN), (20, RED)), vmin=0, ds={"type": "datasource", "uid": "-- Mixed --"},
+             overrides=[{"matcher": {"id": "byName", "options": "C"}, "properties": [{"id": "displayName", "value": "edge overhead"}]}]), 24, 8)
+
+    b.row("WAF")
+    b.add(ts("Blocked by family", [prom(f'sum by (family) (increase(e2t_waf_requests_total{{action="blocked",{fam}}}[$__rate_interval]))', "{{family}}")], "short",
+             "Requests answered with 403. The family is a heuristic from the CRS rule ids (XSS first, then SQLi and the rest).", stack=True), 12, 8)
+    b.add(ts("Would block at PL2 (scored, passed)", [prom(f'sum by (family) (increase(e2t_waf_requests_total{{action="scored",{fam}}}[$__rate_interval]))', "{{family}}")], "short",
+             "Requests that tripped rules but stayed below the blocking score. The false positive candidates; open the walkthrough runbook.", stack=True), 12, 8)
+    b.add(table("Top CRS rule ids", [dict(loki(f'topk(10, sum by (rule) (count_over_time({{service_name="coraza-spoa"}} | json | match_rule_id != "" | label_format rule="{{{{.match_rule_id}}}}" [$__range])))', instant=True), format="table")],
+                "Rule matches in the Coraza audit log over the selected time range.", ds=LOKI,
+                transformations=[{"id": "organize", "options": {"excludeByName": {"Time": True}, "renameByName": {"Value #A": "matches", "rule": "rule id"}}}]), 8, 9)
+    b.add({"type": "barchart", "title": "Blocking anomaly score", "description": "Score of blocked requests (5 is the threshold). Higher scores mean more rules agreed.",
+           "datasource": LOKI,
+           "targets": [loki(f'sum by (waf_score) (count_over_time({HAPROXY} | json | waf_action="blocked" [$__range]))', "{{waf_score}}", instant=True)],
+           "fieldConfig": {"defaults": {"unit": "short", "color": {"mode": "fixed", "fixedColor": ORANGE}}, "overrides": []},
+           "options": {"xField": "waf_score", "legend": {"showLegend": False}, "showValue": "auto"},
+           "transformations": [{"id": "labelsToFields", "options": {"mode": "columns"}}]}, 6, 9)
+    tempo_link = ("/explore?schemaVersion=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22tempo%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22tempo%22%2C%22uid%22%3A%22tempo%22%7D"
+                  "%2C%22queryType%22%3A%22traceql%22%2C%22query%22%3A%22${__value.raw}%22%7D%5D%7D%7D")
+    b.add(table("Recent blocked requests", [loki(f'{HAPROXY} | json | waf_action="blocked"')],
+                "Newest first. The trace_id link opens Tempo: a blocked request never reached the app, so expect no waterfall (ADR-0013); the logs are the record.",
+                ds=LOKI,
+                overrides=[{"matcher": {"id": "byName", "options": "trace_id"},
+                            "properties": [{"id": "links", "value": [{"title": "Open in Tempo", "url": tempo_link}]}]}],
+                transformations=[
+                    {"id": "extractFields", "options": {"source": "Line", "format": "json"}},
+                    {"id": "organize", "options": {
+                        "includeByName": {"Time": True, "client": True, "method": True, "path": True, "status": True, "waf_rules": True, "waf_score": True, "trace_id": True},
+                        "indexByName": {"Time": 0, "client": 1, "method": 2, "path": 3, "waf_rules": 4, "waf_score": 5, "trace_id": 6, "status": 7},
+                        "renameByName": {"waf_rules": "rules", "waf_score": "score"}}},
+                    {"id": "sortBy", "options": {"sort": [{"field": "Time", "desc": True}]}}]), 10, 9)
+
+    b.row("IDS")
+    b.add(ts("Alerts by severity and leg", [prom('sum by (severity, leg) (increase(e2t_ids_alerts_total[$__rate_interval]))', "sev {{severity}} {{leg}}")], "short",
+             "Severity 1 is the most serious. Leg app is the backend side (port 8080), edge is the client side.", stack=True), 12, 8)
+    b.add(table("Top signatures", [dict(loki(f'topk(10, sum by (alert_signature) (count_over_time({SURICATA_ALERTS} | json [$__range])))', instant=True), format="table")],
+                "Most frequent signatures over the selected range. ET Open changes daily, so read these by name.", ds=LOKI,
+                transformations=[{"id": "organize", "options": {"excludeByName": {"Time": True}, "renameByName": {"Value #A": "alerts", "alert_signature": "signature"}}}]), 12, 8)
+    b.add(ts("Custom rule hits (sids 9000001 to 9000006)", [prom('sum by (sid) (increase(e2t_ids_custom_alerts_total[$__rate_interval]))', "{{sid}}")], "short",
+             "9000001 sweep, 9000002 scanner agent, 9000003 sensitive path, 9000004 plain HTTP on TLS port, 9000005 and 9000006 backend leg bypass markers (these page).", stack=True), 8, 8)
+    b.add(ts("Capture packets and drops", [prom('sum(rate(e2t_suricata_capture_packets_total[1m]))', "packets/s", "A"),
+                                           prom('sum(rate(e2t_suricata_kernel_drops_total[1m]))', "drops/s", "B")], "pps",
+             "Drops above 1% of packets raise SuricataUnhealthy.", vmin=0), 8, 8)
+    snap = logs("ET Open snapshot", '{service_name="suricata"} |= "et-snapshot"',
+                "Logged once at each Suricata start: fetch date, sha256 of the filtered ruleset and rule count. Shows the last 3 days (Loki retention).")
+    snap["timeFrom"] = "3d"
+    snap["options"]["sortOrder"] = "Descending"
+    b.add(snap, 8, 8)
+    return b
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
-    for board in (overview(), slo_detail(), service(), beyla()):
+    for board in (overview(), slo_detail(), service(), beyla(), edge_board()):
         path = os.path.join(OUT, board.uid + ".json")
         with open(path, "w") as f:
             json.dump(board.json(), f, indent=2, sort_keys=True)

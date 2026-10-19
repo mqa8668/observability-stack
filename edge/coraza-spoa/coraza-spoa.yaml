@@ -1,0 +1,28 @@
+bind: 0.0.0.0:9000
+log_level: info
+log_file: /dev/stdout
+log_format: json
+default_application: edge
+
+applications:
+  - name: edge
+    directives: |
+      Include @coraza.conf-recommended
+      SecRuleEngine On
+      SecResponseBodyAccess Off
+      SecRequestBodyLimit 65536
+      SecRequestBodyInMemoryLimit 65536
+      SecRequestBodyNoFilesLimit 65536
+      SecRequestBodyLimitAction Reject
+      SecAuditEngine RelevantOnly
+      SecAuditLogFormat JSON
+      SecAuditLogParts ABHZ
+      SecAuditLog /dev/stdout
+      Include /etc/crs/crs-setup.conf
+      Include /etc/crs/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf
+      Include /etc/crs/rules/REQUEST-*.conf
+    response_check: false
+    transaction_ttl_ms: 60000
+    log_level: info
+    log_file: /dev/stdout
+    log_format: json

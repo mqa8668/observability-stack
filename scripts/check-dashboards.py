@@ -45,7 +45,9 @@ for hit in call("/api/search?type=dash-db&tag=edge-to-trace"):
     d = call("/api/dashboards/uid/" + hit["uid"])["dashboard"]
     vars_ = {}
     for v in d.get("templating", {}).get("list", []):
-        vars_[v["name"]] = (v.get("current") or {}).get("value") or "storefront"
+        cur = (v.get("current") or {}).get("value") or "storefront"
+        # "All" on a variable with includeAll becomes its allValue, as Grafana does
+        vars_[v["name"]] = v.get("allValue", ".*") if cur == "$__all" else cur
     print(f"== {d['title']} ({d['uid']})")
     for p in d["panels"]:
         if p["type"] in ("row", "text"):

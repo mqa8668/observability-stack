@@ -7,25 +7,58 @@ permissions:
   contents: read
 jobs:
   scenario:
-    name: chaos to alert to trace to resolve
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75
+    env:
+      E2T_PROFILE: ${{ matrix.mode == 'edge' && 'edge' || '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {mode: lite, name: chaos to alert to trace to resolve}
+          - {mode: edge, name: attack to block to alert to trace}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Free disk space (Loki throttles writes above 90 percent disk usage)
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h / | tail -1
       - name: Run the guided demo (fails if the page does not fire within 10 minutes)
+        if: matrix.mode == 'lite'
         env:
           BASELINE_SECONDS: "180"
         shell: bash
         run: make demo 2>&1 | tee demo.log
       - name: The slowest span of the exemplar trace is the injected one
+        if: matrix.mode == 'lite'
         run: grep -E "recs.rank_candidates" demo.log
       - name: Reset and wait for the resolved notification
+        if: matrix.mode == 'lite'
         run: timeout 2400 make demo-reset WAIT=1
+      - name: Run the edge demo (sqli, xss and recon each end in an alert; fails if one does not arrive)
+        if: matrix.mode == 'edge'
+        env:
+          BASELINE_SECONDS: "120"
+        shell: bash
+        run: make demo-edge 2>&1 | tee demo-edge.log
+      - name: The three alerts reached alert-sink
+        if: matrix.mode == 'edge'
+        shell: bash
+        run: |
+          curl -fsS "http://localhost:9095/alerts?status=firing" > alerts.json
+          jq -e '[.[] | select(.labels.alertname == "WafAttackBlocked" and .labels.family == "sqli")] | length > 0' alerts.json
+          jq -e '[.[] | select(.labels.alertname == "WafAttackBlocked" and .labels.family == "xss")] | length > 0' alerts.json
+          jq -e '[.[] | select(.labels.alertname == "IdsReconDetected")] | length > 0' alerts.json
       - if: failure()
         run: |
-          docker compose --profile lite ps
-          docker compose --profile lite logs --tail=200
+          docker ps -a
+          df -h / | tail -2; free -m | head -2; sudo dmesg 2>/dev/null | grep -i -E "oom|killed process" | tail -5 || true
+          echo "== loki (first warnings and errors)"; docker compose -f compose.yaml -f compose.edge.yaml --profile lite --profile edge logs loki 2>&1 | grep -v "Ingester is shutting down\|(500)" | cut -c1-300 | head -40
+          docker inspect --format '{{.State.Status}} oom={{.State.OOMKilled}} restarts={{.RestartCount}}' $(docker compose -f compose.yaml -f compose.edge.yaml --profile lite --profile edge ps -q loki) || true
+          docker compose -f compose.yaml -f compose.edge.yaml --profile lite --profile edge logs --tail=100 2>&1 | tail -600
       - if: always()
         run: make clean FORCE=1

@@ -1,0 +1,144 @@
+---
+meta:
+  author: edge-to-trace
+  description: Known-good traffic and legitimate input must pass at PL1.
+rule_id: 1100
+tests:
+  - test_id: 1100001
+    desc: "Product page"
+    stages:
+      - input:
+          dest_addr: haproxy
+          port: 8443
+          protocol: https
+          method: GET
+          uri: "/api/products/1"
+          version: HTTP/1.1
+          headers:
+            Host: shop.acme.test
+            User-Agent: e2t-ftw/1.0
+            Accept: application/json
+        output:
+          status: 200
+  - test_id: 1100002
+    desc: "Health check"
+    stages:
+      - input:
+          dest_addr: haproxy
+          port: 8443
+          protocol: https
+          method: GET
+          uri: "/healthz"
+          version: HTTP/1.1
+          headers:
+            Host: shop.acme.test
+            User-Agent: e2t-ftw/1.0
+            Accept: application/json
+        output:
+          status: 200
+  - test_id: 1100003
+    desc: "Plain order"
+    stages:
+      - input:
+          dest_addr: haproxy
+          port: 8443
+          protocol: https
+          method: POST
+          uri: "/api/orders"
+          version: HTTP/1.1
+          headers:
+            Host: shop.acme.test
+            User-Agent: e2t-ftw/1.0
+            Accept: application/json
+            Content-Type: application/json
+          data: "{\"product_id\": 1, \"quantity\": 1}"
+        output:
+          status: 200
+  - test_id: 1100004
+    desc: "k6 order with its own User-Agent"
+    stages:
+      - input:
+          dest_addr: haproxy
+          port: 8443
+          protocol: https
+          method: POST
+          uri: "/api/orders"
+          version: HTTP/1.1
+          headers:
+            Host: shop.acme.test
+            User-Agent: e2t-k6/1.0
+            Accept: application/json
+            Content-Type: application/json
+          data: "{\"product_id\": 57, \"quantity\": 1}"
+        output:
+          status: 200
+  - test_id: 1100005
+    desc: "Gift note: friendly text"
+    stages:
+      - input:
+          dest_addr: haproxy
+          port: 8443
+          protocol: https
+          method: POST
+          uri: "/api/orders"
+          version: HTTP/1.1
+          headers:
+            Host: shop.acme.test
+            User-Agent: e2t-ftw/1.0
+            Accept: application/json
+            Content-Type: application/json
+          data: "{\"product_id\": 1, \"quantity\": 1, \"gift_note\": \"Happy birthday, Mum! Hope you like it.\"}"
+        output:
+          status: 200
+  - test_id: 1100006
+    desc: "Gift note: quotes and punctuation"
+    stages:
+      - input:
+          dest_addr: haproxy
+          port: 8443
+          protocol: https
+          method: POST
+          uri: "/api/orders"
+          version: HTTP/1.1
+          headers:
+            Host: shop.acme.test
+            User-Agent: e2t-ftw/1.0
+            Accept: application/json
+            Content-Type: application/json
+          data: "{\"product_id\": 1, \"quantity\": 2, \"gift_note\": \"For Sam's 30th: \\\"thirty, flirty and thriving\\\" (see you at 7pm)\"}"
+        output:
+          status: 200
+  - test_id: 1100007
+    desc: "Gift note: non-ASCII text"
+    stages:
+      - input:
+          dest_addr: haproxy
+          port: 8443
+          protocol: https
+          method: POST
+          uri: "/api/orders"
+          version: HTTP/1.1
+          headers:
+            Host: shop.acme.test
+            User-Agent: e2t-ftw/1.0
+            Accept: application/json
+            Content-Type: application/json
+          data: "{\"product_id\": 1, \"quantity\": 1, \"gift_note\": \"Ch\\u00fac m\\u1eebng sinh nh\\u1eadt! C\\u1ea3m \\u01a1n b\\u1ea1n r\\u1ea5t nhi\\u1ec1u.\"}"
+        output:
+          status: 200
+  - test_id: 1100008
+    desc: "Query string with a harmless search term"
+    stages:
+      - input:
+          dest_addr: haproxy
+          port: 8443
+          protocol: https
+          method: GET
+          uri: "/api/products/1?ref=newsletter&utm_source=mail"
+          version: HTTP/1.1
+          headers:
+            Host: shop.acme.test
+            User-Agent: e2t-ftw/1.0
+            Accept: application/json
+        output:
+          status: 200

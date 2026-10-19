@@ -16,6 +16,9 @@ rule_files:
   - rules/*.yml
   - rules/slo/*.yml
 
+scrape_config_files:
+  - scrape.d/*.yml
+
 alerting:
   alertmanagers:
     - static_configs:
@@ -34,6 +37,14 @@ scrape_configs:
     static_configs: [{targets: ["tempo:3200"]}]
   - job_name: alloy
     static_configs: [{targets: ["alloy:12345"]}]
+    # Security event counters made by Alloy's stage.metrics (e2t_waf_*): drop Alloy's name prefix and component labels.
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: loki_process_custom_(e2t_.*)
+        target_label: __name__
+        replacement: $1
+      - regex: component_id|component_path
+        action: labeldrop
   - job_name: grafana
     static_configs: [{targets: ["grafana:3000"]}]
   - job_name: beyla

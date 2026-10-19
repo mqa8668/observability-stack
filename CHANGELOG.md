@@ -2,7 +2,44 @@
 
 All notable changes are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [0.1.0] - Unreleased
+## [Unreleased]
+
+## [0.2.0] - 2026-10-19
+
+Edge security: HAProxy, Coraza WAF, Suricata IDS.
+
+### Added
+
+- Profile `edge` (`compose.edge.yaml`): HAProxy 3.2 with TLS on 8443 (self-signed), a redirect on 8088, a per-source rate limit, a path allowlist, a request body limit and JSON access logs. New networks `edge` and `waf`.
+- Coraza WAF as an SPOE agent (`coraza-spoa` v0.9.0) with OWASP CRS 4.30.0, blocking at paranoia level 1 and detecting at level 2. The WAF fails open and pages when the agent is down.
+- Suricata 8.0.2 in the HAProxy network namespace, with seven filtered ET Open categories and six local rules, and pcap replay tests.
+- Trace id minted at the edge. It is the request id on every response, in the HAProxy and Coraza logs, in the Suricata backend-leg alerts and, when a request reaches the app, in the Tempo trace. `storefront` records `waf.anomaly_score` and `waf.rule_ids`.
+- Optional `gift_note` field on `POST /api/orders`.
+- Security metrics derived in Alloy (`e2t_waf_*`, `e2t_ids_*`, `e2t_suricata_*`), the edge SLO (`edge-availability`, 99.5%), eight security alerts, and a security layout for the Telegram message.
+- Dashboard `e2t-edge` (Edge, WAF and IDS rows). The SLO dashboard gains `var-slo=edge-availability`.
+- Scenarios: `make attack SCENARIO=sqli|xss|recon|fp`, `make attack-reset`, `make demo-edge`, and an edge entry in the nightly scenario workflow.
+- Tests: go-ftw suites (our 25 cases, the false positive walkthrough, and the upstream CRS regression), pcap replay, promtool and amtool cases for the edge, and an `edge.yml` workflow.
+- ADR-0011 to ADR-0016, seven runbooks, and the v0.2 spec in `docs/specs/`.
+- Sizing for the edge profile.
+
+### Changed
+
+- With the edge profile, `storefront` is reachable only through the edge (8080 is no longer published).
+- Alloy memory limit 192m to 256m in the edge overlay.
+- Grafana no longer installs its default plugin set at start (`preinstall_disabled`). On the read-only image that left the Prometheus, Loki and Tempo data sources unregistered.
+
+### Security
+
+- Suricata is the second container with extra capabilities (`NET_ADMIN`, `NET_RAW`, `SYS_NICE`, `DAC_OVERRIDE`). It is not privileged.
+
+### Known limits
+
+- Responses are not inspected, and request bodies over 64 KiB on `/api/*` are rejected.
+- The WAF fails open. A blocked request has no trace, only logs.
+- The TLS leg is metadata only for Suricata. SQL injection in the URL path is detected at PL1 but not blocked.
+- Not yet verified: the arm64 boot of the edge profile, live Suricata capture on GitHub runners, and macOS Docker Desktop sizing.
+
+## [0.1.0] - 2026-10-08
 
 First release of edge-to-trace.
 

@@ -27,7 +27,7 @@ discovery.relabel "e2t" {
 loki.source.docker "e2t" {
 	host             = "tcp://docker-socket-proxy:2375"
 	targets          = discovery.relabel.e2t.output
-	forward_to       = [loki.process.e2t.receiver]
+	forward_to       = [loki.process.e2t.receiver, loki.process.waf_metrics.receiver]
 	refresh_interval = "10s"
 }
 
@@ -40,6 +40,26 @@ loki.process "e2t" {
 		values = {level = ""}
 	}
 
+	// WAF audit lines (JSON from the coraza-spoa agent): the transaction id is the trace id, and
+	// credentials never reach Loki. Bodies are not in the audit parts we enable.
+	stage.match {
+		selector = "{service_name=\"coraza-spoa\"}"
+
+		stage.json {
+			expressions = {audit_id = "transaction.id", match_id = "match.unique_id"}
+		}
+
+		stage.template {
+			source   = "trace_id"
+			template = `{{ if .audit_id }}{{ .audit_id }}{{ else }}{{ .match_id }}{{ end }}`
+		}
+
+		stage.replace {
+			expression = `(?i)"(?:cookie|set-cookie|authorization|proxy-authorization)"\s*:\s*\[\s*"([^"]*)"`
+			replace    = "[redacted]"
+		}
+	}
+
 	stage.structured_metadata {
 		values = {trace_id = "", span_id = ""}
 	}
@@ -49,6 +69,323 @@ loki.process "e2t" {
 		expression = "^/(healthz|readyz)$"
 	}
 	forward_to = [loki.write.default.receiver]
+}
+
+// Security events as metrics (draft ADR-0015). A separate branch, so the labels below never become Loki stream labels.
+// Rule ids and sources stay in Loki. The family is a heuristic: one request often trips rules of several families (an XSS
+// payload also looks like SQL to some rules), so XSS wins over SQLi, then LFI, RCE and the other 93x and 94x families,
+// then scanner and protocol rules.
+// paranoia_level is "1" when the PL1 blocking score is above 0, else "2": the agent exports the blocking score only.
+// Alloy prefixes custom metrics with loki_process_custom_; prometheus.yml strips that prefix again.
+loki.process "waf_metrics" {
+	// First, because the blocks below drop labels (stage.label_keep) and the selectors need service_name.
+	// Known-good traffic (k6 User-Agent) that was blocked: a false positive, or an attacker copying the header.
+	stage.match {
+		selector = "{service_name=\"haproxy\"} |~ \"\\\"waf_action\\\":\\\"blocked\\\".*\\\"known_good\\\":1\""
+
+		stage.json {
+			expressions = {waf_action = "waf_action"}
+		}
+
+		stage.metrics {
+			metric.counter {
+				name              = "e2t_waf_known_good_blocked_total"
+				description       = "Blocked requests that carried the k6 User-Agent."
+				source            = "waf_action"
+				action            = "inc"
+				max_idle_duration = "24h"
+			}
+		}
+	}
+
+	stage.match {
+		selector = "{service_name=\"haproxy\"} |~ \"\\\"waf_action\\\":\\\"(passed|scored|blocked|down)\\\"\""
+
+		stage.json {
+			expressions = {waf_action = "waf_action", waf_rules = "waf_rules", waf_score = "waf_score"}
+		}
+
+		stage.regex {
+			source     = "waf_rules"
+			expression = `(?:^|,)(?P<fam_941>941)\d{3}`
+		}
+
+		stage.regex {
+			source     = "waf_rules"
+			expression = `(?:^|,)(?P<fam_942>942)\d{3}`
+		}
+
+		stage.regex {
+			source     = "waf_rules"
+			expression = `(?:^|,)(?P<fam_930>930)\d{3}`
+		}
+
+		stage.regex {
+			source     = "waf_rules"
+			expression = `(?:^|,)(?P<fam_932>932)\d{3}`
+		}
+
+		stage.regex {
+			source     = "waf_rules"
+			expression = `(?:^|,)(?P<fam_931>931)\d{3}`
+		}
+
+		stage.regex {
+			source     = "waf_rules"
+			expression = `(?:^|,)(?P<fam_933>933)\d{3}`
+		}
+
+		stage.regex {
+			source     = "waf_rules"
+			expression = `(?:^|,)(?P<fam_934>934)\d{3}`
+		}
+
+		stage.regex {
+			source     = "waf_rules"
+			expression = `(?:^|,)(?P<fam_943>943)\d{3}`
+		}
+
+		stage.regex {
+			source     = "waf_rules"
+			expression = `(?:^|,)(?P<fam_944>944)\d{3}`
+		}
+
+		stage.regex {
+			source     = "waf_rules"
+			expression = `(?:^|,)(?P<fam_913>913)\d{3}`
+		}
+
+		stage.regex {
+			source     = "waf_rules"
+			expression = `(?:^|,)(?P<fam_921>921)\d{3}`
+		}
+
+		stage.regex {
+			source     = "waf_rules"
+			expression = `(?:^|,)(?P<fam_922>922)\d{3}`
+		}
+
+		stage.regex {
+			source     = "waf_rules"
+			expression = `(?:^|,)(?P<fam_920>920)\d{3}`
+		}
+
+		stage.regex {
+			source     = "waf_rules"
+			expression = `(?:^|,)(?P<fam_911>911)\d{3}`
+		}
+
+		stage.template {
+			source   = "family"
+			template = `{{ if .fam_941 }}xss{{ else if .fam_942 }}sqli{{ else if .fam_930 }}lfi{{ else if .fam_932 }}rce{{ else if .fam_931 }}rfi{{ else if .fam_933 }}php{{ else if .fam_934 }}generic{{ else if .fam_943 }}fixation{{ else if .fam_944 }}java{{ else if .fam_913 }}scanner{{ else if .fam_921 }}protocol_attack{{ else if .fam_922 }}multipart{{ else if .fam_920 }}protocol{{ else if .fam_911 }}method{{ else }}none{{ end }}`
+		}
+
+		stage.labels {
+			values = {action = "waf_action", family = "family"}
+		}
+
+		stage.label_keep {
+			values = ["action", "family"]
+		}
+
+		stage.metrics {
+			metric.counter {
+				name              = "e2t_waf_requests_total"
+				description       = "Requests that went through the WAF, by outcome and primary attack family."
+				source            = "waf_action"
+				action            = "inc"
+				max_idle_duration = "24h"
+			}
+		}
+
+		stage.match {
+			selector = "{action=~\"scored|blocked\"}"
+
+			stage.template {
+				source   = "paranoia_level"
+				template = `{{ if eq .waf_score "0" }}2{{ else }}1{{ end }}`
+			}
+
+			stage.labels {
+				values = {paranoia_level = "paranoia_level"}
+			}
+
+			stage.label_drop {
+				values = ["action"]
+			}
+
+			stage.metrics {
+				metric.counter {
+					name              = "e2t_waf_rule_hits_total"
+					description       = "Requests with at least one CRS rule hit, by paranoia level of the hit and primary family."
+					source            = "waf_rules"
+					action            = "inc"
+					max_idle_duration = "24h"
+				}
+			}
+		}
+	}
+
+	forward_to = []
+}
+
+// Suricata eve.json (edge profile only: without the eve volume the path matches nothing and these components stay idle).
+// Loki keeps alert, anomaly, http and tls events. flow is dropped, stats become metrics only.
+// event_type and service_name are the only labels; signature_id, src_ip and trace_id are structured metadata.
+local.file_match "eve" {
+	path_targets = [{__path__ = "/var/log/suricata/eve.json", service_name = "suricata"}]
+}
+
+loki.source.file "eve" {
+	targets       = local.file_match.eve.targets
+	tail_from_end = true
+	forward_to    = [loki.process.eve.receiver, loki.process.ids_alerts.receiver, loki.process.ids_custom.receiver, loki.process.ids_stats.receiver]
+}
+
+loki.process "eve" {
+	stage.json {
+		expressions = {event_type = "event_type", signature_id = "alert.signature_id", src_ip = "src_ip", timestamp = "timestamp"}
+	}
+
+	stage.drop {
+		source     = "event_type"
+		expression = "^(flow|stats)$"
+	}
+
+	stage.timestamp {
+		source = "timestamp"
+		format = "2006-01-02T15:04:05.999999-0700"
+	}
+
+	// The backend leg carries the minted trace id in the traceparent header (HTTP events and alerts that include headers).
+	stage.regex {
+		expression = `"name":"traceparent","value":"00-(?P<trace_id>[0-9a-f]{32})-`
+	}
+
+	stage.labels {
+		values = {event_type = ""}
+	}
+
+	stage.structured_metadata {
+		values = {signature_id = "", src_ip = "", trace_id = ""}
+	}
+
+	stage.label_keep {
+		values = ["event_type", "service_name"]
+	}
+
+	forward_to = [loki.write.default.receiver]
+}
+
+// IDS metrics (draft ADR-0015). The leg is the backend leg when a port is the storefront's 8080, else the client leg.
+// Signatures and addresses stay in Loki. Categories come from classification.config, so there are about 40 values at most.
+loki.process "ids_alerts" {
+	stage.match {
+		selector = "{service_name=\"suricata\"} |~ \"\\\"event_type\\\":\\\"alert\\\"\""
+
+		stage.json {
+			expressions = {severity = "alert.severity", category = "alert.category", src_port = "src_port", dest_port = "dest_port", signature_id = "alert.signature_id"}
+		}
+
+		stage.template {
+			source   = "leg"
+			template = `{{ if or (eq .src_port "8080") (eq .dest_port "8080") }}app{{ else }}edge{{ end }}`
+		}
+
+		stage.labels {
+			values = {severity = "severity", category = "category", leg = "leg"}
+		}
+
+		stage.label_keep {
+			values = ["severity", "category", "leg"]
+		}
+
+		stage.metrics {
+			metric.counter {
+				name              = "e2t_ids_alerts_total"
+				description       = "Suricata alerts by severity, classification and network leg."
+				source            = "signature_id"
+				action            = "inc"
+				max_idle_duration = "24h"
+			}
+		}
+	}
+
+	forward_to = []
+}
+
+// The six local rules (sids 9000001 to 9000099) get their own counter with the sid as the only label.
+loki.process "ids_custom" {
+	stage.match {
+		selector = "{service_name=\"suricata\"} |~ \"\\\"signature_id\\\":90000[0-9]{2}[,}]\""
+
+		stage.json {
+			expressions = {signature_id = "alert.signature_id"}
+		}
+
+		stage.labels {
+			values = {sid = "signature_id"}
+		}
+
+		stage.label_keep {
+			values = ["sid"]
+		}
+
+		stage.metrics {
+			metric.counter {
+				name              = "e2t_ids_custom_alerts_total"
+				description       = "Alerts from the local e2t rules, by sid."
+				source            = "signature_id"
+				action            = "inc"
+				max_idle_duration = "24h"
+			}
+		}
+	}
+
+	forward_to = []
+}
+
+// stats events carry deltas (deltas: yes in suricata.yaml), so counters can add them.
+loki.process "ids_stats" {
+	stage.match {
+		selector = "{service_name=\"suricata\"} |~ \"\\\"event_type\\\":\\\"stats\\\"\""
+
+		stage.json {
+			expressions = {event_type = "event_type", kernel_packets = "stats.capture.kernel_packets", kernel_drops = "stats.capture.kernel_drops"}
+		}
+
+		stage.label_keep {
+			values = ["service_name"]
+		}
+
+		stage.metrics {
+			metric.counter {
+				name              = "e2t_suricata_stats_events_total"
+				description       = "stats events seen; flat means Suricata stopped reporting."
+				source            = "event_type"
+				action            = "inc"
+				max_idle_duration = "24h"
+			}
+
+			metric.counter {
+				name              = "e2t_suricata_capture_packets_total"
+				description       = "Packets seen by the capture threads."
+				source            = "kernel_packets"
+				action            = "add"
+				max_idle_duration = "24h"
+			}
+
+			metric.counter {
+				name              = "e2t_suricata_kernel_drops_total"
+				description       = "Packets dropped by the kernel before Suricata read them."
+				source            = "kernel_drops"
+				action            = "add"
+				max_idle_duration = "24h"
+			}
+		}
+	}
+
+	forward_to = []
 }
 
 loki.write "default" {

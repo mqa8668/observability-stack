@@ -5,7 +5,8 @@
   "description": "Remotion source for the edge-to-trace README video. Render with: npm run render",
   "scripts": {
     "studio": "remotion studio src/index.ts",
-    "render": "remotion render src/index.ts Main out/edge-to-trace.mp4 --codec=h264 --crf=26"
+    "render": "remotion render src/index.ts Main out/edge-to-trace.mp4 --codec=h264 --crf=26",
+    "render:edge": "remotion render src/index.ts Edge out/edge-scene.mp4 --codec=h264 --crf=26"
   },
   "dependencies": {
     "@remotion/cli": "4.0.250",

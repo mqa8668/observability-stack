@@ -1,0 +1,9 @@
+# e2t local rules, sids 9000001 to 9000099. Tested by tests/ids/run.sh against the pcaps in tests/ids/pcaps.
+# Legs: the client leg is TLS on 8443 (metadata only) and plain HTTP on 8088; the backend leg is plain HTTP to the storefront on 8080.
+# 9000001 ignores the ports this host really serves (8080 backend, 8088 and 8443 client, 8405 metrics, 9000 SPOE): k6 opens many connections to 8443.
+alert tcp any any -> any ![8080,8088,8443,8405,9000] (msg:"E2T SCAN TCP port sweep against the edge"; flow:stateless,to_server; flags:S,12; threshold:type threshold, track by_src, count 15, seconds 10; classtype:network-scan; sid:9000001; rev:1;)
+alert http any any -> any 8088 (msg:"E2T SCAN known scanner User-Agent on cleartext port"; flow:established,to_server; http.user_agent; pcre:"/(?:nikto|sqlmap|nuclei|zgrab|masscan)/i"; classtype:attempted-recon; sid:9000002; rev:1;)
+alert http any any -> any any (msg:"E2T RECON sensitive file probe"; flow:established,to_server; http.uri; pcre:"/^\/(?:\.env|\.git\/|wp-login\.php|server-status)/i"; classtype:attempted-recon; sid:9000003; rev:1;)
+alert tcp any any -> any 8443 (msg:"E2T POLICY plain HTTP sent to the TLS port"; flow:established,to_server; app-layer-protocol:http; classtype:policy-violation; sid:9000004; rev:1;)
+alert http any any -> any 8080 (msg:"E2T WAF bypass suspected on backend leg"; flow:established,to_server; http.uri; pcre:"/(?:union(?:%20|\+|\s)+(?:all(?:%20|\+|\s)+)?select|(?:%27|')(?:%20|\+|\s)*or(?:%20|\+|\s)+\d+(?:%20|\+|\s)*(?:=|%3d)|<script|%3cscript|\.\.(?:\/|%2f){2})/i"; classtype:web-application-attack; priority:1; sid:9000005; rev:1;)
+alert http any 8080 -> any any (msg:"E2T ATTACK-RESPONSE SQL error text in an app response"; flow:established,to_client; http.response_body; pcre:"/(?:syntax error at or near|ERROR:\s+(?:relation|column|syntax)|unterminated quoted string|Postgrex\.Error|PG::\w+Error)/i"; classtype:attempted-recon; priority:1; sid:9000006; rev:1;)

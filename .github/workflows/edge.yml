@@ -1,0 +1,78 @@
+name: edge
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "43 3 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  waf:
+    name: go-ftw, our WAF suites
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: HAProxy config is valid
+        run: |
+          IMG=$(grep -o 'haproxy:3.2-alpine@sha256:[0-9a-f]*' compose.edge.yaml | head -1)
+          mkdir -p tests/waf/certs
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=shop.acme.test" -keyout /tmp/k.pem -out /tmp/c.pem 2>/dev/null
+          cat /tmp/c.pem /tmp/k.pem > tests/waf/certs/shop.pem && chmod 644 tests/waf/certs/shop.pem
+          docker run --rm -v "$PWD/edge/haproxy:/usr/local/etc/haproxy:ro" -v "$PWD/tests/waf/certs:/certs:ro" "$IMG" haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg
+      - name: go-ftw (attacks block, known-good traffic and gift notes pass, PL2 hits are scored)
+        run: tests/waf/run.sh
+      - name: go-ftw (false positive walkthrough, PL2 plus the prepared exclusion lets the note through and attacks stay blocked)
+        run: tests/waf/run.sh fp
+
+  ids:
+    name: Suricata pcap replay
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the IDS image (suricata -T runs on ET Open plus the local rules)
+        run: docker build -t e2t/suricata:dev edge/suricata
+      - name: Replay pcaps (local sids exactly where expected, clean traffic raises none, ET Open by category)
+        run: tests/ids/run.sh
+
+  crs-regression:
+    name: go-ftw, upstream CRS regression (cloud mode, blocking at PL2)
+    # Slow (about 5 minutes): on pull requests only when edge/ or tests/waf/ changed; always on push, nightly and manual runs.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Is this run needed
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT" != pull_request ] || git diff --name-only "origin/${BASE}...HEAD" | grep -qE '^(edge|tests/waf)/'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No change under edge/ or tests/waf/, skipping."
+          fi
+      - name: Fetch the pinned CRS tests
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          VER=$(sed -n 's/^ARG CRS_VERSION=//p' edge/coraza-spoa/Dockerfile)
+          SUM=$(sed -n 's/^ARG CRS_SHA256=//p' edge/coraza-spoa/Dockerfile)
+          curl -sSfL -o "$RUNNER_TEMP/crs.tgz" "https://github.com/coreruleset/coreruleset/archive/refs/tags/v${VER}.tar.gz"
+          echo "${SUM}  $RUNNER_TEMP/crs.tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/crs"
+          tar -xzf "$RUNNER_TEMP/crs.tgz" -C "$RUNNER_TEMP/crs" --strip-components=1
+      - name: Run the regression tests
+        if: steps.scope.outputs.run == 'true'
+        run: tests/waf/run.sh crs "$RUNNER_TEMP/crs/tests/regression/tests"

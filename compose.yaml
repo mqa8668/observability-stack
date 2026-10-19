@@ -268,7 +268,8 @@ services:
       - "127.0.0.1:3000:3000"
     networks: [obs]
     # 384m was OOM-killed repeatedly with several dashboards and Explore open (about 300 MiB heap plus 195 MiB page cache).
-    mem_limit: 640m
+    # 1536m after measurement (see docs/sizing.md): the e2t-edge dashboard open in a browser peaked at 1088 MiB, and 640m was OOM-killed.
+    mem_limit: 1536m
     depends_on: [prometheus, loki, tempo]
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:3000/api/health"]

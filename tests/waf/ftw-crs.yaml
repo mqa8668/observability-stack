@@ -1,0 +1,26 @@
+---
+# go-ftw config for the upstream CRS regression run (cloud mode: status code only, no log files).
+# The run blocks at paranoia level 2, because upstream tests expect PL2 rules to block.
+# Every ignored test needs a reason next to it.
+mode: cloud
+testoverride:
+  input:
+    dest_addr: haproxy
+    port: 8443
+    protocol: https
+  ignore:
+    # HAProxy answers before the WAF is consulted.
+    '^920100-4$': 'CONNECT is refused by HAProxy with 400; the edge is not a proxy'
+    '^920430-5$': 'a request line without a version (HTTP/0.9) is refused by HAProxy itself, go-ftw expects an error from the client'
+    # The request is blocked, which is what the rule is for. Only the status differs: CRS tests expect 400 from the reference
+    # server, this edge answers 403 to every WAF block.
+    '^920270-4$': 'blocked with 403, upstream expects 400'
+    '^920274-1$': 'blocked with 403, upstream expects 400'
+    '^920280-3$': 'blocked with 403, upstream expects 400'
+    '^920290-1$': 'blocked with 403, upstream expects 400'
+    '^920430-3$': 'blocked with 403, upstream expects 400'
+    '^920430-9$': 'blocked with 403, upstream expects 400'
+    # Upstream expects 200 because the reference setup only logs the 920620 or 920640 hit. Here the same request also
+    # scores in the body rules (JSON-looking text parsed as a form), crosses the threshold and is blocked.
+    '^920620-1$': 'blocked with 403, upstream expects 200 (hit is only logged upstream)'
+    '^920640-4$': 'blocked with 403, upstream expects 200 (hit is only logged upstream)'

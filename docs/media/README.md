@@ -7,6 +7,10 @@ How the README visuals were made, so they can be reproduced. Everything shown is
 | `edge-to-trace.mp4` | 60 second overview video | Remotion project in `video/`, using clips recorded from the running stack |
 | `hero.gif` | Spike, page, exemplar, trace | `ffmpeg` palette GIF cut from the same clips |
 | `make-demo.gif` | The `make demo` narrative in a terminal | `REPLAY_DIR=docs/media/tools vhs docs/media/make-demo.tape`. It replays `tools/demo-transcript.txt`, the captured output of a real `scripts/demo.sh run` (progress counters removed, repeated span rows merged, long URLs shortened) |
+| `edge-hero.gif` | `make attack SCENARIO=sqli`, the alert, the `e2t-edge` WAF row, the Loki lines for the request id | Terminal part: `REPLAY_DIR=docs/media/tools vhs docs/media/make-attack.tape`, replaying `tools/attack-transcript.txt` (a real run, URLs dropped). The other frames are Playwright screenshots of the same run, joined with `ffmpeg` into a palette GIF |
+| `edge-scene.mp4` | 35 second edge video | Remotion composition `Edge` in `video/` (`npm run render:edge`): the edge animation in `src/scenes/EdgeArchitecture.tsx`, then clips listed in `src/edgeClips.ts` |
+| `edge-ids.png` | IDS row of `e2t-edge` after a recon run | Playwright screenshot, 1600x900, Edge and WAF rows collapsed |
+| `fp-walkthrough.png` | False positive walkthrough, four panels | Composed from a real `make attack SCENARIO=fp` run: a Loki screenshot, the alert text, the exclusion file and the check output |
 | `overview.png`, `slo-detail.png`, `trace-waterfall.png`, `beyla.png` | Screenshots, 1600x900, dark theme | `tools/shots.mjs` and `tools/record.mjs` (Playwright) |
 
 ## Re-recording

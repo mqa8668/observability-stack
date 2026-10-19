@@ -20,6 +20,8 @@ else
 fi
 if [ "$gib" -lt 4 ]; then
   say "verdict" "WARNING: give Docker at least 4 GiB"; ok=1
+elif [ "${E2T_PROFILE:-}" = "edge" ] && [ "$gib" -lt 6 ]; then
+  say "verdict" "WARNING: the edge profile needs at least 6 GiB for Docker"; ok=1
 fi
 if [ -f .env ]; then say ".env" "present"; else say ".env" "missing (make up creates it)"; fi
 # Kernel of the Docker VM/host, as seen by containers.

@@ -1,6 +1,7 @@
 defmodule StorefrontWeb.Endpoint do
   use Phoenix.Endpoint, otp_app: :storefront
 
+  plug StorefrontWeb.Plugs.EdgeContext
   plug StorefrontWeb.Plugs.AccessLog
 
   plug Plug.Parsers,

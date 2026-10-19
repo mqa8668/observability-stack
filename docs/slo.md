@@ -11,6 +11,8 @@ Two SLOs on the `storefront` service. They are declared in `slo/storefront.yml`,
 
 Both use `storefront` SERVER spans only. The error budget is 0.5% of requests for availability and 1% for latency.
 
+With the `edge` profile there is a third SLO, `edge-availability` (99.5%, 30 days), defined in `slo/edge.yml`. It counts every response on the HAProxy `edge` frontend: 5xx is the bad event, everything else (including 403 and 429) is good. Its metrics come from the HAProxy exporter (`haproxy_frontend_http_responses_total{proxy="edge"}`), not from spans, so it sees requests that never reach the app. Alert: `EdgeAvailabilityBurn`, [runbook](runbooks/edge-availability-burn.md). In lite its rules load and have no data.
+
 The 300 ms threshold is an exact histogram bucket boundary (`otel-collector/config.yaml` lists the buckets 5ms, 10ms, 25ms, 50ms, 100ms, 200ms, 300ms, 500ms, 800ms, 1s, 2s, 5s). There is no interpolation.
 
 ## Frozen metric names
@@ -57,7 +59,7 @@ A short window alone would page on blips. A long window alone would keep paging 
 
 A 4xx means the client sent a bad request: unknown product, invalid order body, missing field. The service did what it should. Counting those would let a scanner or a buggy client spend the error budget of everyone else. The availability SLO counts only 5xx, which are failures on our side. They still count in the total, so they dilute the error ratio.
 
-A later milestone adds an edge SLO where 403 (WAF block) and 429 (rate limit) are excluded on purpose, for the same reason. That is planned for v0.2.
+The edge SLO (`slo/edge.yml`, edge profile only) follows the same rule: 403 from the WAF and 429 from the rate limit are good events. It also ignores 5xx while the WAF agent is down, because that state has its own page (`WafAgentDown`, [runbook](runbooks/waf-agent-down.md)) and the WAF fails open, see ADR-0016.
 
 ## Why the demo fires within minutes
 
@@ -71,5 +73,6 @@ On a stack that has run for hours with healthy traffic, the same fault takes lon
 
 - `StorefrontAvailabilityBurn` and `StorefrontLatencyBurn`, each with `severity=page` and `severity=ticket` variants.
 - Annotations: `runbook_url`, `dashboard_url`, `slo_objective` (readable target such as "99% under 300ms"), `burn_rate`, `budget_left` (percent, clamped at 0), `tempo_url`.
+- Edge alerts (`prometheus/rules/edge.yml` and `slo/edge.yml`) add `logs_url`, an Explore link with the matching LogQL. The WAF and IDS alerts also carry `count` and `window`, and a `family` or `signature` label, which switches the Telegram message to the security layout. The `dashboard_url` of the edge SLO opens the SLO detail dashboard with `var-slo=edge-availability`; the other edge alerts open `e2t-edge`.
 - Runbooks: [availability](runbooks/storefront-availability-burn.md), [latency](runbooks/storefront-latency-burn.md).
 - Dashboard: http://localhost:3000/d/e2t-slo (variable `var-slo` is `availability` or `latency`).

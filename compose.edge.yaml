@@ -1,0 +1,133 @@
+# Edge overlay (v0.2). Selected by the Makefile when E2T_PROFILE=edge (in .env) or `make up PROFILE=edge`.
+# Puts HAProxy in front of the storefront: the storefront is no longer published, k6 and the toolbox go through the edge.
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+
+networks:
+  edge:
+    ipam:
+      config: [{subnet: 198.18.10.0/24}]
+  waf:
+    internal: true
+    ipam:
+      config: [{subnet: 198.18.20.0/24}]
+
+volumes:
+  eve: {}
+
+services:
+  haproxy:
+    <<: *hardening
+    image: haproxy:3.2-alpine@sha256:254e6370f01cd654e0744edf607c67f33777c1b6a9dc0d4b28bcba7171460122
+    profiles: [edge]
+    labels: {e2t.logs: "true"}
+    # The key is mode 600 and owned by you, so run as you (the Makefile exports E2T_UID and E2T_GID).
+    user: "${E2T_UID:-99}:${E2T_GID:-99}"
+    volumes:
+      - ./edge/haproxy:/usr/local/etc/haproxy:ro
+      - ./secrets/edge:/certs:ro
+    ports:
+      - "127.0.0.1:8443:8443"
+      - "127.0.0.1:8088:8088"
+    networks: [edge, waf, app]
+    mem_limit: 192m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8405/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 5s
+    depends_on:
+      storefront: {condition: service_healthy}
+      # Started first so the first requests are inspected. The edge still starts and fails open if the agent dies later (D3).
+      coraza-spoa: {condition: service_started}
+
+  # WAF agent: Coraza + pinned CRS, reached by HAProxy over SPOE. Only on the internal waf network.
+  coraza-spoa:
+    <<: *hardening
+    build: ./edge/coraza-spoa
+    image: e2t/coraza-spoa:dev
+    profiles: [edge]
+    labels: {e2t.logs: "true"}
+    tmpfs: [/tmp]
+    # Blocking level and exclusions added at run time by `make attack SCENARIO=fp` (git-ignored files). Read when the agent starts.
+    volumes:
+      - ./edge/coraza-spoa/runtime:/etc/crs/runtime:ro
+    networks: [waf]
+    mem_limit: 256m
+
+  # IDS: shares HAProxy's network namespace (ADR-0012), so it sees the client leg and the backend leg. Not privileged.
+  # If haproxy is recreated, recreate this service too (the Makefile does both with --force-recreate).
+  suricata:
+    build: ./edge/suricata
+    image: e2t/suricata:dev
+    profiles: [edge]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    network_mode: service:haproxy
+    # Logs the ET Open snapshot date once per start (the e2t-edge dashboard shows it); then Suricata replaces the shell.
+    # Suricata's own stdout is a few lines per start, the events go through the eve volume.
+    labels: {e2t.logs: "true"}
+    entrypoint:
+      - sh
+      - -c
+      - 'echo "et-snapshot $$(tr "\n" " " < /opt/e2t/et-snapshot.txt)"; exec suricata -c /opt/e2t/suricata.yaml --af-packet'
+    cap_drop: [ALL]
+    # NET_ADMIN and NET_RAW for af-packet, SYS_NICE for thread priorities, DAC_OVERRIDE because the image's files belong to the suricata user.
+    cap_add: [NET_ADMIN, NET_RAW, SYS_NICE, DAC_OVERRIDE]
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/run/suricata
+      - /var/lib/suricata
+      - /etc/suricata
+    volumes:
+      - eve:/var/log/suricata
+    mem_limit: 768m
+    # Healthy once af-packet is up and the first stats event has been written.
+    healthcheck:
+      test: ["CMD-SHELL", "grep -q '\"event_type\":\"stats\"' /var/log/suricata/eve.json"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 40s
+    depends_on: [haproxy]
+
+  # Scenario client for `make attack` (curl and nmap, fixed payloads). On the edge network so its source address is real.
+  attacker:
+    <<: *hardening
+    restart: "no"
+    build: ./edge/attacker
+    image: e2t/attacker:dev
+    profiles: [tools]
+    tmpfs: [/tmp]
+    networks: [edge]
+    mem_limit: 64m
+
+  alloy:
+    mem_limit: 256m
+    volumes:
+      - eve:/var/log/suricata:ro
+
+  storefront:
+    ports: !reset []
+
+  prometheus:
+    volumes:
+      - ./prometheus/scrape-edge.yml:/etc/prometheus/scrape.d/edge.yml:ro
+
+  k6:
+    networks: !override [edge]
+    environment:
+      BASE_URL: https://haproxy:8443
+      # 1 makes the orders carry gift notes (the false positive walkthrough sets it).
+      GIFT_NOTES: ${E2T_GIFT_NOTES:-0}
+      K6_INSECURE_SKIP_TLS_VERIFY: "true"
+    depends_on:
+      haproxy: {condition: service_healthy}
+
+  toolbox:
+    networks: [app, obs, edge]

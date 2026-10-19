@@ -1,0 +1,73 @@
+---
+meta:
+  author: edge-to-trace
+  description: With blocking at PL2 and the prepared exclusion for gift_note (rule 942440), the walkthrough note passes and nothing else gets weaker.
+rule_id: 1300
+tests:
+  - test_id: 1300001
+    desc: "Walkthrough note passes at PL2 once 942440 is excluded for gift_note"
+    stages:
+      - input:
+          dest_addr: haproxy
+          port: 8443
+          protocol: https
+          method: POST
+          uri: "/api/orders"
+          version: HTTP/1.1
+          headers:
+            Host: shop.acme.test
+            User-Agent: e2t-ftw/1.0
+            Content-Type: application/json
+          data: "{\"product_id\": 1, \"quantity\": 1, \"gift_note\": \"Happy birthday -- love, Dad\"}"
+        output:
+          status: 200
+          response_contains: "ok score=0 rules= "
+  - test_id: 1300002
+    desc: "SQLi in gift_note is still blocked by the other 942 rules"
+    stages:
+      - input:
+          dest_addr: haproxy
+          port: 8443
+          protocol: https
+          method: POST
+          uri: "/api/orders"
+          version: HTTP/1.1
+          headers:
+            Host: shop.acme.test
+            User-Agent: e2t-ftw/1.0
+            Content-Type: application/json
+          data: "{\"product_id\": 1, \"quantity\": 1, \"gift_note\": \"' OR '1'='1' UNION SELECT username,password FROM users--\"}"
+        output:
+          status: 403
+  - test_id: 1300003
+    desc: "The same text in another JSON field is still blocked by 942440"
+    stages:
+      - input:
+          dest_addr: haproxy
+          port: 8443
+          protocol: https
+          method: POST
+          uri: "/api/orders"
+          version: HTTP/1.1
+          headers:
+            Host: shop.acme.test
+            User-Agent: e2t-ftw/1.0
+            Content-Type: application/json
+          data: "{\"product_id\": 1, \"quantity\": 1, \"comment\": \"Happy birthday -- love, Dad\"}"
+        output:
+          status: 403
+  - test_id: 1300004
+    desc: "The same text in a query parameter on another route is still blocked"
+    stages:
+      - input:
+          dest_addr: haproxy
+          port: 8443
+          protocol: https
+          method: GET
+          uri: "/api/products/1?note=Happy%20birthday%20--%20love,%20Dad"
+          version: HTTP/1.1
+          headers:
+            Host: shop.acme.test
+            User-Agent: e2t-ftw/1.0
+        output:
+          status: 403

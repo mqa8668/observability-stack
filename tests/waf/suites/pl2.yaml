@@ -1,0 +1,79 @@
+---
+meta:
+  author: edge-to-trace
+  description: PL2 rules run and score but never block, and the verdict reaches the app in X-Waf-* headers.
+rule_id: 1200
+tests:
+  - test_id: 1200001
+    desc: "Clean order: score 0, no rules"
+    stages:
+      - input:
+          dest_addr: haproxy
+          port: 8443
+          protocol: https
+          method: POST
+          uri: "/api/orders"
+          version: HTTP/1.1
+          headers:
+            Host: shop.acme.test
+            User-Agent: e2t-ftw/1.0
+            Accept: application/json
+            Content-Type: application/json
+          data: "{\"product_id\": 1, \"quantity\": 1}"
+        output:
+          status: 200
+          response_contains: "ok score=0 rules= "
+  - test_id: 1200002
+    desc: "PL1 attack never reaches the backend"
+    stages:
+      - input:
+          dest_addr: haproxy
+          port: 8443
+          protocol: https
+          method: POST
+          uri: "/api/orders"
+          version: HTTP/1.1
+          headers:
+            Host: shop.acme.test
+            User-Agent: e2t-ftw/1.0
+            Accept: application/json
+            Content-Type: application/json
+          data: "{\"product_id\": 1, \"quantity\": 1, \"gift_note\": \"<script>alert(1)</script>\"}"
+        output:
+          status: 403
+  - test_id: 1200003
+    desc: "Walkthrough note: a double dash trips PL2 SQL rule 942440, is scored, and still passes"
+    stages:
+      - input:
+          dest_addr: haproxy
+          port: 8443
+          protocol: https
+          method: POST
+          uri: "/api/orders"
+          version: HTTP/1.1
+          headers:
+            Host: shop.acme.test
+            User-Agent: e2t-ftw/1.0
+            Content-Type: application/json
+          data: "{\"product_id\": 1, \"quantity\": 1, \"gift_note\": \"Happy birthday -- love, Dad\"}"
+        output:
+          status: 200
+          response_contains: "rules=.*942440"
+  - test_id: 1200004
+    desc: "Plain English with 'or' and a percent sign trips PL2 rule 942390 and still passes"
+    stages:
+      - input:
+          dest_addr: haproxy
+          port: 8443
+          protocol: https
+          method: POST
+          uri: "/api/orders"
+          version: HTTP/1.1
+          headers:
+            Host: shop.acme.test
+            User-Agent: e2t-ftw/1.0
+            Content-Type: application/json
+          data: "{\"product_id\": 1, \"quantity\": 1, \"gift_note\": \"1 or 2 of these, 100% sure!\"}"
+        output:
+          status: 200
+          response_contains: "rules=.*942390"

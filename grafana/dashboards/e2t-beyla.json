@@ -59,6 +59,12 @@
       "title": "Beyla / eBPF",
       "type": "link",
       "url": "/d/e2t-beyla"
+    },
+    {
+      "icon": "dashboard",
+      "title": "Edge security",
+      "type": "link",
+      "url": "/d/e2t-edge"
     }
   ],
   "panels": [

@@ -1,0 +1,39 @@
+
+Attack: sqli
+sqli   1/20   403  197719677c054340af19149a3c405583 boolean tautology in a query parameter
+sqli   2/20   403  8ad41623291c428da7726f48d7e8e899 UNION SELECT in a query parameter
+sqli   3/20   403  3ea28bfc671b4d119b55d7e7c1ed0249 boolean tautology in a query parameter
+sqli   4/20   403  975c4a5747584914abc085323d419f80 UNION SELECT in a query parameter
+sqli   5/20   403  30c922e46845465c86ee39669dcce232 boolean tautology in a query parameter
+sqli   6/20   403  7a8c2cb7232842fc84a1fadfb5b93462 UNION SELECT in a query parameter
+sqli   7/20   403  69382e6970bd42939003cab2b6860ad9 boolean tautology in a query parameter
+sqli   8/20   403  0c13334e1e494e57a2761055da956479 UNION SELECT in a query parameter
+sqli   9/20   403  2a55551a60a44866b89e12cba578ed2d boolean tautology in a query parameter
+sqli   10/20  403  cccf7bf535f8407d98c16883cdfc6e5c UNION SELECT in a query parameter
+sqli   11/20  403  179396d0ee13440bbfe7fafbf11ef878 boolean tautology in a query parameter
+sqli   12/20  403  a493f539ac2c487583fd3a6207530df1 UNION SELECT in a query parameter
+sqli   13/20  403  3ad6a606d13541fc991c07c9d2ef9f27 boolean tautology in a query parameter
+sqli   14/20  403  ab0762ea28ae425fa362d4fda3fe3f57 UNION SELECT in a query parameter
+sqli   15/20  403  45c0d4223219476d9ad9027313336e94 boolean tautology in a query parameter
+sqli   16/20  403  658eb233b6b7468e8582df55f1be2650 UNION SELECT in a query parameter
+sqli   17/20  403  0c7d2d0ab06d4dfd95e7fc7afa00b5b3 boolean tautology in a query parameter
+sqli   18/20  403  1147878465174a99b94bb9cb1326fcc1 UNION SELECT in a query parameter
+sqli   19/20  403  d0a949486e544fdb85535fe571548205 boolean tautology in a query parameter
+sqli   20/20  403  52b09151426f40d1b716b2b67968d7ff UNION SELECT in a query parameter
+
+First blocked request: 197719677c054340af19149a3c405583
+
+Alert: WafAttackBlocked (family sqli)
+
+WafAttackBlocked reached the sink. This is what Telegram (or any chat) shows:
+
+    TICKET · WafAttackBlocked
+    Family sqli
+    Count  16 in 5m
+    What   WAF blocked 16 request(s) in the sqli family in 5 minutes
+    Since  01:28 UTC (firing 1m)
+    Dashboard · Logs · Runbook
+
+The request id 197719677c054340af19149a3c405583 in the logs
+  HAProxy line:  {"level":"info","trace_id":"197719677c054340af19149a3c405583","client":"198.18.10.3:44284","method":"...
+  Coraza lines:  10   rule ids on the HAProxy line: 932240,942100,942130,942180,942330,942370,942390,942520,949110...

@@ -1,0 +1,4 @@
+# Loaded through scrape_config_files; mounted only by compose.edge.yaml.
+scrape_configs:
+  - job_name: haproxy
+    static_configs: [{targets: ["haproxy:8405"]}]

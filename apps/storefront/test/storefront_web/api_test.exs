@@ -89,6 +89,63 @@ defmodule StorefrontWeb.ApiTest do
            |> json_response(409)
   end
 
+  test "orders: optional gift_note is accepted up to 280 characters" do
+    happy_catalog()
+
+    assert build_conn()
+           |> post("/api/orders", %{
+             product_id: 1,
+             quantity: 1,
+             gift_note: "Happy birthday, select a card from the shelf"
+           })
+           |> json_response(201)
+
+    assert build_conn()
+           |> post("/api/orders", %{
+             product_id: 1,
+             quantity: 1,
+             gift_note: String.duplicate("a", 280)
+           })
+           |> json_response(201)
+
+    assert build_conn()
+           |> post("/api/orders", %{
+             product_id: 1,
+             quantity: 1,
+             gift_note: String.duplicate("a", 281)
+           })
+           |> json_response(400)
+
+    assert build_conn()
+           |> post("/api/orders", %{product_id: 1, quantity: 1, gift_note: 42})
+           |> json_response(400)
+  end
+
+  test "edge context: valid edge headers set log metadata, malformed ones are ignored" do
+    happy_catalog()
+    id = String.duplicate("ab", 16)
+
+    build_conn()
+    |> put_req_header("x-request-id", id)
+    |> put_req_header("x-waf-score", "3")
+    |> put_req_header("x-waf-rules", "942100,941100")
+    |> post("/api/orders", %{product_id: 1, quantity: 1})
+    |> json_response(201)
+
+    assert Logger.metadata()[:request_id] == id
+
+    Logger.reset_metadata()
+
+    build_conn()
+    |> put_req_header("x-request-id", "not-hex; drop table")
+    |> put_req_header("x-waf-score", "lots")
+    |> put_req_header("x-waf-rules", "1,2,<script>")
+    |> post("/api/orders", %{product_id: 1, quantity: 1})
+    |> json_response(201)
+
+    assert Logger.metadata()[:request_id] == nil
+  end
+
   test "health: healthz always ok, readyz follows catalog" do
     happy_catalog()
     assert build_conn() |> get("/healthz") |> json_response(200)

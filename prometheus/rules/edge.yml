@@ -1,0 +1,95 @@
+groups:
+  - name: edge-waf
+    rules:
+      - alert: WafAttackBlocked
+        expr: sum by (family) (increase(e2t_waf_requests_total{action="blocked"}[5m])) > 0
+        labels: {severity: ticket}
+        annotations:
+          summary: "WAF blocked {{ $value | printf \"%.0f\" }} request(s) in the {{ $labels.family }} family in 5 minutes"
+          runbook_url: https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/waf-attack-blocked.md
+          dashboard_url: "http://127.0.0.1:3000/d/e2t-edge?var-family={{ $labels.family }}&from=now-30m&to=now"
+          logs_url: '{{ $p := "9" }}{{ if eq $labels.family "xss" }}{{ $p = "941" }}{{ end }}{{ if eq $labels.family "sqli" }}{{ $p = "942" }}{{ end }}{{ if eq $labels.family "lfi" }}{{ $p = "930" }}{{ end }}{{ if eq $labels.family "rce" }}{{ $p = "932" }}{{ end }}{{ if eq $labels.family "rfi" }}{{ $p = "931" }}{{ end }}{{ if eq $labels.family "php" }}{{ $p = "933" }}{{ end }}{{ if eq $labels.family "generic" }}{{ $p = "934" }}{{ end }}{{ if eq $labels.family "fixation" }}{{ $p = "943" }}{{ end }}{{ if eq $labels.family "java" }}{{ $p = "944" }}{{ end }}{{ if eq $labels.family "scanner" }}{{ $p = "913" }}{{ end }}{{ if eq $labels.family "protocol_attack" }}{{ $p = "921" }}{{ end }}{{ if eq $labels.family "multipart" }}{{ $p = "922" }}{{ end }}{{ if eq $labels.family "protocol" }}{{ $p = "920" }}{{ end }}{{ if eq $labels.family "method" }}{{ $p = "911" }}{{ end }}http://127.0.0.1:3000/explore?schemaVersion=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22expr%22%3A%22%7Bservice_name%3D%5C%22haproxy%5C%22%7D%20%7C%20json%20%7C%20waf_action%3D%5C%22blocked%5C%22%20%7C%20waf_rules%3D~%5C%22.%2A{{ $p }}.%2A%5C%22%22%2C%22queryType%22%3A%22range%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D%7D'
+          count: '{{ $value | printf "%.0f" }}'
+          window: 5m
+      - alert: WafBlockSpike
+        expr: sum(rate(e2t_waf_requests_total{action="blocked"}[5m])) > 2
+        for: 5m
+        labels: {severity: page}
+        annotations:
+          summary: "WAF is blocking {{ $value | printf \"%.1f\" }} requests per second"
+          runbook_url: https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/waf-attack-blocked.md
+          dashboard_url: "http://127.0.0.1:3000/d/e2t-edge?var-family=All&from=now-30m&to=now"
+          logs_url: "http://127.0.0.1:3000/explore?schemaVersion=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22expr%22%3A%22%7Bservice_name%3D%5C%22haproxy%5C%22%7D%20%7C%20json%20%7C%20waf_action%3D%5C%22blocked%5C%22%22%2C%22queryType%22%3A%22range%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D%7D"
+      - alert: WafGoodTrafficBlocked
+        expr: increase(e2t_waf_known_good_blocked_total[10m]) > 0
+        labels: {severity: page}
+        annotations:
+          summary: "WAF blocked known-good (k6) traffic: probable false positive"
+          runbook_url: https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/waf-false-positive.md
+          dashboard_url: "http://127.0.0.1:3000/d/e2t-edge?var-family=All&from=now-30m&to=now"
+          logs_url: "http://127.0.0.1:3000/explore?schemaVersion=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22expr%22%3A%22%7Bservice_name%3D%5C%22haproxy%5C%22%7D%20%7C%20json%20%7C%20waf_action%3D%5C%22blocked%5C%22%20%7C%20known_good%3D%5C%221%5C%22%22%2C%22queryType%22%3A%22range%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D%7D"
+      # Fail open (D3): a dead agent means unfiltered traffic, so this pages. Two signals: HAProxy's health check of the
+      # agent, and most requests failing their SPOE call (action "down" in the access log). A reload that drops a few calls stays below the ratio.
+      - alert: WafAgentDown
+        expr: |
+          (min(haproxy_backend_status{proxy="coraza-spoa",state="UP"}) == 0)
+          or (
+            sum(increase(e2t_waf_requests_total{action="down"}[2m]))
+              / sum(increase(e2t_waf_requests_total[2m])) > 0.5
+          )
+        for: 1m
+        labels: {severity: page}
+        annotations:
+          summary: "WAF agent is down, the edge is passing traffic unfiltered"
+          runbook_url: https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/waf-agent-down.md
+          dashboard_url: "http://127.0.0.1:3000/d/e2t-edge?from=now-30m&to=now"
+          logs_url: "http://127.0.0.1:3000/explore?schemaVersion=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22expr%22%3A%22%7Bservice_name%3D%5C%22haproxy%5C%22%7D%20%7C%20json%20%7C%20waf_action%3D%5C%22down%5C%22%22%2C%22queryType%22%3A%22range%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D%7D"
+  - name: edge-ids
+    rules:
+      - alert: IdsHighSeverityAlert
+        expr: sum by (category) (increase(e2t_ids_alerts_total{severity="1"}[5m])) > 0
+        labels: {severity: ticket, signature: "{{ $labels.category }}"}
+        annotations:
+          summary: "Suricata raised {{ $value | printf \"%.0f\" }} severity 1 alert(s) in the {{ $labels.category }} class in 5 minutes"
+          runbook_url: https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/ids-alert-triage.md
+          dashboard_url: "http://127.0.0.1:3000/d/e2t-edge?from=now-30m&to=now"
+          logs_url: "http://127.0.0.1:3000/explore?schemaVersion=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22expr%22%3A%22%7Bservice_name%3D%5C%22suricata%5C%22%7D%20%7C%3D%20%60%5C%22event_type%5C%22%3A%5C%22alert%5C%22%60%20%7C%20json%20%7C%20alert_severity%3D%5C%221%5C%22%22%2C%22queryType%22%3A%22range%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D%7D"
+          count: '{{ $value | printf "%.0f" }}'
+          window: 5m
+      # Local sids 9000001 to 9000004 (sweep, scanner User-Agent, sensitive file probe, plain HTTP on the TLS port) or an ET SCAN class alert.
+      - alert: IdsReconDetected
+        expr: |
+          sum(increase(e2t_ids_custom_alerts_total{sid=~"900000[1-4]"}[5m])) > 0
+          or sum(increase(e2t_ids_alerts_total{category=~"Detection of a Network Scan|Attempted Information Leak"}[5m])) > 0
+        labels: {severity: ticket, signature: "recon (sids 9000001 to 9000004, ET SCAN classes)"}
+        annotations:
+          summary: "Suricata sees reconnaissance against the edge ({{ $value | printf \"%.0f\" }} alert(s) in 5 minutes)"
+          runbook_url: https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/ids-alert-triage.md
+          dashboard_url: "http://127.0.0.1:3000/d/e2t-edge?from=now-30m&to=now"
+          logs_url: "http://127.0.0.1:3000/explore?schemaVersion=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22expr%22%3A%22%7Bservice_name%3D%5C%22suricata%5C%22%7D%20%7C%3D%20%60%5C%22event_type%5C%22%3A%5C%22alert%5C%22%60%20%7C%20json%20%7C%20alert_signature_id%3D~%5C%22900000%5B1-4%5D%5C%22%22%2C%22queryType%22%3A%22range%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D%7D"
+          count: '{{ $value | printf "%.0f" }}'
+          window: 5m
+      # Defense in depth: these two should never fire while the WAF works, so a single one pages.
+      - alert: IdsWafBypassSuspected
+        expr: sum(increase(e2t_ids_custom_alerts_total{sid=~"9000005|9000006"}[5m])) > 0
+        labels: {severity: page, signature: "WAF bypass markers (sids 9000005, 9000006)"}
+        annotations:
+          summary: "Suricata saw attack markers or SQL error text on the backend leg: the WAF may have been bypassed"
+          runbook_url: https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/waf-bypass-suspected.md
+          dashboard_url: "http://127.0.0.1:3000/d/e2t-edge?from=now-30m&to=now"
+          logs_url: "http://127.0.0.1:3000/explore?schemaVersion=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22expr%22%3A%22%7Bservice_name%3D%5C%22suricata%5C%22%7D%20%7C%3D%20%60%5C%22event_type%5C%22%3A%5C%22alert%5C%22%60%20%7C%20json%20%7C%20alert_signature_id%3D~%5C%229000005%7C9000006%5C%22%22%2C%22queryType%22%3A%22range%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D%7D"
+          count: '{{ $value | printf "%.0f" }}'
+          window: 5m
+      # No stats event for 5 minutes (stopped, or Alloy cannot read the eve log), or the kernel dropped more than 1% of packets.
+      - alert: SuricataUnhealthy
+        expr: |
+          sum(increase(e2t_suricata_stats_events_total[5m])) == 0
+          or (
+            sum(increase(e2t_suricata_kernel_drops_total[5m])) / sum(increase(e2t_suricata_capture_packets_total[5m])) > 0.01
+          )
+        labels: {severity: ticket}
+        annotations:
+          summary: "Suricata is not reporting, or is dropping packets"
+          runbook_url: https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/suricata-unhealthy.md
+          dashboard_url: "http://127.0.0.1:3000/d/e2t-edge?from=now-30m&to=now"
+          logs_url: "http://127.0.0.1:3000/explore?schemaVersion=1&panes=%7B%22a%22%3A%7B%22datasource%22%3A%22loki%22%2C%22queries%22%3A%5B%7B%22refId%22%3A%22A%22%2C%22datasource%22%3A%7B%22type%22%3A%22loki%22%2C%22uid%22%3A%22loki%22%7D%2C%22expr%22%3A%22%7Bservice_name%3D%5C%22suricata%5C%22%7D%20%7C%3D%20%60%5C%22event_type%5C%22%3A%5C%22stats%5C%22%60%22%2C%22queryType%22%3A%22range%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%22now-1h%22%2C%22to%22%3A%22now%22%7D%7D%7D"

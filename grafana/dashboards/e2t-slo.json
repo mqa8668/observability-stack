@@ -59,6 +59,12 @@
       "title": "Beyla / eBPF",
       "type": "link",
       "url": "/d/e2t-beyla"
+    },
+    {
+      "icon": "dashboard",
+      "title": "Edge security",
+      "type": "link",
+      "url": "/d/e2t-edge"
     }
   ],
   "panels": [
@@ -129,7 +135,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "100 * (1 - slo:sli_error:ratio_rate30d{sloth_id=\"storefront-$slo\"})",
+          "expr": "100 * (1 - slo:sli_error:ratio_rate30d{sloth_id=~\"(storefront-)?$slo\"})",
           "instant": true,
           "legendFormat": "",
           "range": false,
@@ -144,7 +150,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "availability 99.5%, latency 99%.",
+      "description": "storefront availability 99.5%, latency 99%, edge availability 99.5%.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -189,7 +195,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "100 * slo:objective:ratio{sloth_id=\"storefront-$slo\"}",
+          "expr": "100 * slo:objective:ratio{sloth_id=~\"(storefront-)?$slo\"}",
           "instant": true,
           "legendFormat": "",
           "range": false,
@@ -254,7 +260,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "100 * clamp_min(slo:period_error_budget_remaining:ratio{sloth_id=\"storefront-$slo\"}, 0)",
+          "expr": "100 * clamp_min(slo:period_error_budget_remaining:ratio{sloth_id=~\"(storefront-)?$slo\"}, 0)",
           "instant": true,
           "legendFormat": "",
           "range": false,
@@ -326,7 +332,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "slo:current_burn_rate:ratio{sloth_id=\"storefront-$slo\"}",
+          "expr": "slo:current_burn_rate:ratio{sloth_id=~\"(storefront-)?$slo\"}",
           "instant": true,
           "legendFormat": "",
           "range": false,
@@ -410,7 +416,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "count(ALERTS{sloth_id=\"storefront-$slo\",severity=\"page\",alertstate=\"firing\"}) or vector(0)",
+          "expr": "count(ALERTS{sloth_id=~\"(storefront-)?$slo\",severity=\"page\",alertstate=\"firing\"}) or vector(0)",
           "instant": true,
           "legendFormat": "",
           "range": false,
@@ -505,7 +511,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "100 * clamp_min(slo:period_error_budget_remaining:ratio{sloth_id=\"storefront-$slo\"}, 0)",
+          "expr": "100 * clamp_min(slo:period_error_budget_remaining:ratio{sloth_id=~\"(storefront-)?$slo\"}, 0)",
           "instant": false,
           "legendFormat": "budget left",
           "range": true,
@@ -569,7 +575,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "slo:sli_error:ratio_rate5m{sloth_id=\"storefront-$slo\"}",
+          "expr": "slo:sli_error:ratio_rate5m{sloth_id=~\"(storefront-)?$slo\"}",
           "instant": false,
           "legendFormat": "5m",
           "range": true,
@@ -580,7 +586,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "slo:sli_error:ratio_rate1h{sloth_id=\"storefront-$slo\"}",
+          "expr": "slo:sli_error:ratio_rate1h{sloth_id=~\"(storefront-)?$slo\"}",
           "instant": false,
           "legendFormat": "1h",
           "range": true,
@@ -591,7 +597,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "slo:sli_error:ratio_rate6h{sloth_id=\"storefront-$slo\"}",
+          "expr": "slo:sli_error:ratio_rate6h{sloth_id=~\"(storefront-)?$slo\"}",
           "instant": false,
           "legendFormat": "6h",
           "range": true,
@@ -698,7 +704,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "slo:sli_error:ratio_rate1h{sloth_id=\"storefront-$slo\"} / (1 - slo:objective:ratio{sloth_id=\"storefront-$slo\"})",
+          "expr": "slo:sli_error:ratio_rate1h{sloth_id=~\"(storefront-)?$slo\"} / (1 - slo:objective:ratio{sloth_id=~\"(storefront-)?$slo\"})",
           "instant": false,
           "legendFormat": "1h",
           "range": true,
@@ -709,7 +715,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "slo:sli_error:ratio_rate5m{sloth_id=\"storefront-$slo\"} / (1 - slo:objective:ratio{sloth_id=\"storefront-$slo\"})",
+          "expr": "slo:sli_error:ratio_rate5m{sloth_id=~\"(storefront-)?$slo\"} / (1 - slo:objective:ratio{sloth_id=~\"(storefront-)?$slo\"})",
           "instant": false,
           "legendFormat": "5m",
           "range": true,
@@ -814,7 +820,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "slo:sli_error:ratio_rate6h{sloth_id=\"storefront-$slo\"} / (1 - slo:objective:ratio{sloth_id=\"storefront-$slo\"})",
+          "expr": "slo:sli_error:ratio_rate6h{sloth_id=~\"(storefront-)?$slo\"} / (1 - slo:objective:ratio{sloth_id=~\"(storefront-)?$slo\"})",
           "instant": false,
           "legendFormat": "6h",
           "range": true,
@@ -825,7 +831,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "slo:sli_error:ratio_rate30m{sloth_id=\"storefront-$slo\"} / (1 - slo:objective:ratio{sloth_id=\"storefront-$slo\"})",
+          "expr": "slo:sli_error:ratio_rate30m{sloth_id=~\"(storefront-)?$slo\"} / (1 - slo:objective:ratio{sloth_id=~\"(storefront-)?$slo\"})",
           "instant": false,
           "legendFormat": "30m",
           "range": true,
@@ -930,7 +936,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "slo:sli_error:ratio_rate1d{sloth_id=\"storefront-$slo\"} / (1 - slo:objective:ratio{sloth_id=\"storefront-$slo\"})",
+          "expr": "slo:sli_error:ratio_rate1d{sloth_id=~\"(storefront-)?$slo\"} / (1 - slo:objective:ratio{sloth_id=~\"(storefront-)?$slo\"})",
           "instant": false,
           "legendFormat": "1d",
           "range": true,
@@ -941,7 +947,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "slo:sli_error:ratio_rate2h{sloth_id=\"storefront-$slo\"} / (1 - slo:objective:ratio{sloth_id=\"storefront-$slo\"})",
+          "expr": "slo:sli_error:ratio_rate2h{sloth_id=~\"(storefront-)?$slo\"} / (1 - slo:objective:ratio{sloth_id=~\"(storefront-)?$slo\"})",
           "instant": false,
           "legendFormat": "2h",
           "range": true,
@@ -1046,7 +1052,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "slo:sli_error:ratio_rate3d{sloth_id=\"storefront-$slo\"} / (1 - slo:objective:ratio{sloth_id=\"storefront-$slo\"})",
+          "expr": "slo:sli_error:ratio_rate3d{sloth_id=~\"(storefront-)?$slo\"} / (1 - slo:objective:ratio{sloth_id=~\"(storefront-)?$slo\"})",
           "instant": false,
           "legendFormat": "3d",
           "range": true,
@@ -1057,7 +1063,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "slo:sli_error:ratio_rate6h{sloth_id=\"storefront-$slo\"} / (1 - slo:objective:ratio{sloth_id=\"storefront-$slo\"})",
+          "expr": "slo:sli_error:ratio_rate6h{sloth_id=~\"(storefront-)?$slo\"} / (1 - slo:objective:ratio{sloth_id=~\"(storefront-)?$slo\"})",
           "instant": false,
           "legendFormat": "6h",
           "range": true,
@@ -1148,7 +1154,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "ALERTS{sloth_id=\"storefront-$slo\",alertstate=\"firing\"}",
+          "expr": "ALERTS{sloth_id=~\"(storefront-)?$slo\",alertstate=\"firing\"}",
           "instant": false,
           "legendFormat": "{{alertname}} {{severity}}",
           "range": true,
@@ -1167,7 +1173,7 @@
       },
       "id": 17,
       "options": {
-        "content": "Page alerts need **both** windows of a pair above the threshold. The short window makes the alert stop soon after the problem is fixed; the long window stops it from flapping. Runbooks: [availability](https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/storefront-availability-burn.md), [latency](https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/storefront-latency-burn.md).",
+        "content": "Page alerts need **both** windows of a pair above the threshold. The short window makes the alert stop soon after the problem is fixed; the long window stops it from flapping. Runbooks: [availability](https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/storefront-availability-burn.md), [latency](https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/storefront-latency-burn.md), [edge availability](https://github.com/mqa8668/edge-to-trace/blob/main/docs/runbooks/edge-availability-burn.md).",
         "mode": "markdown"
       },
       "title": "How to read this",
@@ -1200,9 +1206,14 @@
             "selected": true,
             "text": "latency",
             "value": "latency"
+          },
+          {
+            "selected": false,
+            "text": "edge-availability",
+            "value": "edge-availability"
           }
         ],
-        "query": "availability,latency",
+        "query": "availability,latency,edge-availability",
         "type": "custom"
       }
     ]
